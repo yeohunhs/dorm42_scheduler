@@ -1,0 +1,2785 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>42대 사생회 실시간 공유 근무표 (2027)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+    .slot-card {
+      transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+    }
+    .slot-card:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
+    }
+    .my-duty-highlight {
+      box-shadow: 0 0 0 2px #f59e0b !important;
+      background-color: #fffbeb !important;
+    }
+    .dimmed-slot {
+      opacity: 0.25;
+    }
+    .spinner {
+      border: 3px solid #e2e8f0;
+      border-top-color: #2563eb;
+      border-radius: 9999px;
+      width: 24px;
+      height: 24px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 인앱 브라우저 경고 배너 -->
+  <div id="inAppBanner" class="hidden bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-3">
+    <div class="max-w-[1600px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+      <div>
+        <strong class="font-bold">⚠️ 인앱 브라우저(카카오톡 등)에서는 Google 로그인이 차단됩니다.</strong>
+        <span class="block sm:inline sm:ml-1 text-amber-900">외부 브라우저(Chrome / Safari)로 열어 접속해 주세요.</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btnOpenExternal" class="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-700 text-xs">외부 브라우저로 열기</button>
+        <button id="btnCopyUrl" class="px-3 py-1.5 rounded-lg bg-white border border-amber-400 text-amber-900 font-semibold hover:bg-amber-100 text-xs">주소 복사</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 전역 오류 배너 -->
+  <div id="globalErrorBanner" class="hidden bg-red-600 text-white px-4 py-2.5 text-sm">
+    <div class="max-w-[1600px] mx-auto flex items-center justify-between gap-3">
+      <span id="globalErrorText" class="font-medium"></span>
+      <button id="btnDismissGlobalError" class="px-2 py-0.5 rounded bg-red-700 hover:bg-red-800 text-xs font-bold shrink-0">닫기</button>
+    </div>
+  </div>
+
+  <!-- 설정 / 인증 / 권한 대기 게이트 화면 -->
+  <main id="gateScreen" class="flex-1 flex items-center justify-center p-4">
+    <div id="gateCard" class="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-8 text-center">
+      <div class="w-12 h-12 rounded-2xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center mx-auto mb-4">42</div>
+      <h1 class="text-xl font-bold text-slate-900">42대 사생회 공유 근무표 (2027)</h1>
+      <p id="gateMessage" class="text-sm text-slate-600 mt-2 leading-relaxed">인증 상태를 확인하고 있습니다...</p>
+      <div id="gateExtra" class="mt-5 space-y-3"></div>
+    </div>
+  </main>
+
+  <!-- 메인 앱 화면 (로그인 + 허용 임원 확인 후 표시) -->
+  <div id="appRoot" class="hidden flex-1 flex flex-col">
+
+    <!-- 상단 미보고 경고 배너 -->
+    <div id="unreportedBanner" class="hidden bg-rose-600 text-white px-4 py-2.5">
+      <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 text-sm">
+        <div class="flex items-center gap-2 font-semibold">
+          <span>🚨</span>
+          <span id="unreportedBannerText">선생님 미보고 건이 있습니다.</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnFilterUnreportedQuick" class="px-3 py-1 rounded-lg bg-white text-rose-700 font-bold text-xs hover:bg-rose-50">미보고만 보기</button>
+          <button id="btnMarkAllReported" class="hidden px-3 py-1 rounded-lg bg-rose-800 text-white font-bold text-xs hover:bg-rose-900">모두 보고 완료 (관리자)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 헤더 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <!-- 좌측: 브랜드 + 월 이동 -->
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">42대</span>
+            <h1 class="text-base sm:text-lg font-bold text-slate-900">실시간 공유 근무표</h1>
+            <span id="syncBadge" class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">🟢 실시간 연결</span>
+          </div>
+          <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+            <button id="btnPrevMonth" class="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 font-bold text-slate-700 disabled:opacity-40" title="이전 달">&lt;</button>
+            <span class="px-2 text-sm font-bold text-slate-700">2027년</span>
+            <select id="monthSelect" class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-sm font-bold text-slate-800">
+              <option value="1">1월</option>
+              <option value="2">2월</option>
+              <option value="3" selected>3월</option>
+              <option value="4">4월</option>
+              <option value="5">5월</option>
+              <option value="6">6월</option>
+              <option value="7">7월</option>
+              <option value="8">8월</option>
+              <option value="9">9월</option>
+              <option value="10">10월</option>
+              <option value="11">11월</option>
+              <option value="12">12월</option>
+            </select>
+            <button id="btnNextMonth" class="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 font-bold text-slate-700 disabled:opacity-40" title="다음 달">&gt;</button>
+          </div>
+        </div>
+
+        <!-- 우측: 로그인 사용자 정보 + 내 근무 D-Day + 내보내기 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div id="myNextDutyChip" class="text-xs px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+            내 다음 근무 확인 중...
+          </div>
+          <div class="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-xl text-xs">
+            <span id="currentUserBadge" class="font-bold text-slate-800"></span>
+            <span id="currentRoleBadge" class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold"></span>
+            <button id="btnLogout" class="text-slate-500 hover:text-rose-600 font-semibold underline ml-1">로그아웃</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2단 툴바: 필터 + 관리자 일괄 작업 + 내보내기 -->
+      <div class="border-t border-slate-100 bg-slate-50/80">
+        <div class="max-w-[1600px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+          <!-- 필터 -->
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button data-filter="all" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-slate-900 text-white">전체</button>
+            <button data-filter="mine" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">내 근무만</button>
+            <button data-filter="unreported" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">🚨 미보고만</button>
+            <button data-filter="changed" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">✏️ 변경됨만</button>
+            <select id="filterMemberSelect" class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-semibold text-slate-700">
+              <option value="">임원별 보기...</option>
+            </select>
+          </div>
+
+          <!-- 작업 버튼 -->
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <!-- 관리자 전용 일괄 작업 -->
+            <div id="adminBatchControls" class="hidden flex flex-wrap items-center gap-1.5 pr-2 mr-1 border-r border-slate-300">
+              <select id="randomTargetSelect" class="bg-white border border-blue-200 rounded-lg px-2 py-1.5 font-semibold text-blue-900">
+                <option value="all">대상: 전체(3종)</option>
+                <option value="office">대상: 사무실만</option>
+                <option value="council">대상: 사생회만</option>
+                <option value="curfew">대상: 귀사만</option>
+              </select>
+              <button id="btnRandomAssign" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-40">🎲 랜덤 배정</button>
+              <button id="btnClearUnlocked" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 disabled:opacity-40">🧹 미고정 비우기</button>
+              <button id="btnClearAll" class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 font-bold hover:bg-rose-100 disabled:opacity-40">🗑️ 전체 비우기</button>
+              <button id="btnUndoBatch" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 text-white font-bold hover:bg-slate-900 disabled:opacity-40">↩️ 직전 상태로 되돌리기</button>
+            </div>
+
+            <!-- 공용 내보내기 -->
+            <button id="btnExportIcs" class="px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold hover:bg-indigo-100">📅 내 캘린더(.ics)</button>
+            <button id="btnExportExcel" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700">📊 엑셀(.xlsx)</button>
+            <button id="btnOpenKakao" class="px-3 py-1.5 rounded-lg bg-yellow-400 text-slate-900 font-bold hover:bg-yellow-500">💬 카톡 공지</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 본문 레이아웃 -->
+    <div class="flex-1 max-w-[1600px] w-full mx-auto p-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+
+      <!-- 좌측 달력 영역 (9칸) -->
+      <section class="xl:col-span-9 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden relative">
+        <!-- 범례 -->
+        <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-3 font-semibold">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>사무실 19~24 (5h)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>사생회 19~23 (4h)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-teal-500"></span>귀사 24:20~40 (일요일 남1+여1)</span>
+          </div>
+          <div id="calendarHintText" class="text-slate-500">근무 칸을 클릭해 배정·대타 기록 | 잠긴 칸(🔒)은 관리자만 수정 가능</div>
+        </div>
+
+        <!-- 요일 헤더 -->
+        <div class="calendar-grid border-b border-slate-200 bg-slate-100/70 text-center text-xs font-bold">
+          <div class="py-2 text-rose-600">일 (귀사 남·여)</div>
+          <div class="py-2 text-slate-700">월</div>
+          <div class="py-2 text-slate-700">화</div>
+          <div class="py-2 text-slate-700">수</div>
+          <div class="py-2 text-slate-700">목</div>
+          <div class="py-2 text-slate-700">금</div>
+          <div class="py-2 text-blue-600">토</div>
+        </div>
+
+        <!-- 달력 본문 -->
+        <div id="calendarBody" class="calendar-grid divide-x divide-y divide-slate-200"></div>
+
+        <!-- 월 데이터 로딩 오버레이 (로딩 중 수정 차단) -->
+        <div id="monthLoadingOverlay" class="hidden absolute inset-0 bg-white/80 backdrop-blur-[1px] z-20 flex flex-col items-center justify-center gap-3">
+          <div class="spinner"></div>
+          <p id="monthLoadingText" class="text-sm font-bold text-slate-700">월 데이터를 불러오는 중...</p>
+        </div>
+      </section>
+
+      <!-- 우측 사이드바 (3칸) -->
+      <aside class="xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col max-h-[calc(100vh-150px)] xl:sticky xl:top-[128px]">
+        <div class="grid grid-cols-3 border-b border-slate-200 bg-slate-50 text-xs font-bold">
+          <button data-tab="logs" class="tab-btn py-3 border-b-2 border-slate-900 text-slate-900 bg-white">🔔 알림/이력</button>
+          <button data-tab="stats" class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800">📊 근무 집계</button>
+          <button data-tab="admin" class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800">👥 임원/규칙</button>
+        </div>
+        <div id="sidebarContent" class="p-3.5 overflow-y-auto flex-1 space-y-3 text-sm"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 슬롯 수정 모달 -->
+  <div id="slotModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h2 id="slotModalTitle" class="text-base font-bold text-slate-900">근무 배정</h2>
+          <p id="slotModalSubtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button id="btnCloseSlotModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 font-bold">✕</button>
+      </div>
+
+      <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+        <!-- 실시간 동시 수정 충돌 경고 -->
+        <div id="slotConflictBox" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs space-y-2">
+          <p id="slotConflictText" class="font-bold"></p>
+          <button id="btnReloadSlotModal" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-700">최신 상태로 다시 불러오기</button>
+        </div>
+
+        <!-- 최근 변경 이력 표시 -->
+        <div id="slotHistoryBox" class="hidden p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1"></div>
+
+        <!-- 현재 로그인 변경자 (자동 기록 안내) -->
+        <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-center justify-between">
+          <span>기록될 변경자 (로그인 계정 자동)</span>
+          <strong id="slotAutoActor" class="font-bold"></strong>
+        </div>
+
+        <!-- 담당 임원 선택 -->
+        <div>
+          <label for="slotMemberSelect" class="block text-xs font-bold text-slate-700 mb-1.5">담당 임원</label>
+          <select id="slotMemberSelect" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-medium bg-white"></select>
+          <p id="slotGenderWarn" class="hidden mt-1.5 text-xs font-semibold text-rose-600"></p>
+        </div>
+
+        <!-- 변경 사유 (선택) -->
+        <div>
+          <label for="slotReasonInput" class="block text-xs font-bold text-slate-700 mb-1.5">변경 사유 (선택)</label>
+          <input id="slotReasonInput" type="text" maxlength="80" placeholder="예: 개인 일정으로 대타 요청" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm" />
+        </div>
+
+        <!-- 선생님 보고 여부 (필수 조건일 때 표시) -->
+        <div id="teacherReportSection" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2.5">
+          <div>
+            <p class="text-xs font-bold text-rose-900">📢 선생님들께 말씀 드렸나요? <span class="text-rose-600">(필수)</span></p>
+            <p id="teacherReportHint" class="text-[11px] text-rose-700 mt-0.5"></p>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center justify-center gap-2 p-2.5 rounded-xl border bg-white cursor-pointer text-xs font-bold text-slate-800 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50 has-[:checked]:text-emerald-900">
+              <input type="radio" name="teacherReported" value="reported" class="accent-emerald-600" />
+              <span>예 (보고 완료)</span>
+            </label>
+            <label class="flex items-center justify-center gap-2 p-2.5 rounded-xl border bg-white cursor-pointer text-xs font-bold text-slate-800 has-[:checked]:border-rose-500 has-[:checked]:bg-rose-100 has-[:checked]:text-rose-900">
+              <input type="radio" name="teacherReported" value="unreported" class="accent-rose-600" />
+              <span>아니오 (미보고)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 잠금 옵션 (관리자 전용) -->
+        <div id="slotLockSection" class="hidden flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <div>
+            <p class="text-xs font-bold text-slate-800">🔒 이 칸 잠금 (관리자 전용)</p>
+            <p class="text-[11px] text-slate-500">잠긴 칸은 랜덤 재추첨 제외 및 일반 임원 수정 차단</p>
+          </div>
+          <input id="slotLockCheckbox" type="checkbox" class="w-4 h-4 accent-slate-900" />
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <button id="btnMarkSingleReported" class="hidden px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">✅ 보고 완료 처리</button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="btnCancelSlotModal" class="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100">취소</button>
+          <button id="btnSaveSlotModal" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-40">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 확인 모달 (일괄 작업 / 되돌리기 / 비활성화) -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-5 space-y-4">
+      <h3 id="confirmModalTitle" class="text-base font-bold text-slate-900">확인</h3>
+      <p id="confirmModalBody" class="text-sm text-slate-600 leading-relaxed whitespace-pre-line"></p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="btnConfirmCancel" class="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100">취소</button>
+        <button id="btnConfirmOk" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700">실행</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 카카오톡 공지 복사 모달 -->
+  <div id="kakaoModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">💬 카카오톡 공지 양식</h3>
+        <button id="btnCloseKakaoModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 font-bold">✕</button>
+      </div>
+      <div class="p-4">
+        <textarea id="kakaoTextarea" rows="14" readonly class="w-full border border-slate-200 rounded-xl p-3 text-xs font-mono bg-slate-50 text-slate-800"></textarea>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+        <button id="btnCopyKakao" class="px-4 py-2 rounded-xl bg-yellow-400 text-slate-900 text-xs font-bold hover:bg-yellow-500">전체 복사</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 컨테이너 -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm"></div>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      signOut,
+      onAuthStateChanged
+    } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
+    import {
+      getFirestore,
+      collection,
+      doc,
+      getDoc,
+      setDoc,
+      updateDoc,
+      deleteDoc,
+      query,
+      where,
+      onSnapshot,
+      runTransaction,
+      writeBatch,
+      serverTimestamp
+    } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js';
+
+    // =========================================================================
+    // [필수 설정] 본인의 Firebase 프로젝트 웹 앱 설정값으로 교체하세요.
+    // Firebase Console > 프로젝트 설정 > 일반 > 내 앱(웹) > SDK 설정 및 구성
+    // =========================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: 'YOUR_API_KEY',
+      authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
+      projectId: 'YOUR_PROJECT_ID',
+      storageBucket: 'YOUR_PROJECT_ID.firebasestorage.app',
+      messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
+      appId: 'YOUR_APP_ID'
+    };
+
+    // =========================================================================
+    // 상수 정의 (2027년 고정 / 2027년 공휴일 25개 / 근무 유형 3종)
+    // =========================================================================
+    const FIXED_YEAR = 2027;
+    const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
+
+    const HOLIDAYS_2027 = {
+      '2027-01-01': '신정',
+      '2027-02-06': '설날 연휴',
+      '2027-02-07': '설날',
+      '2027-02-08': '설날 연휴',
+      '2027-02-09': '대체공휴일(설날)',
+      '2027-03-01': '삼일절',
+      '2027-04-19': '한신대 개교기념일',
+      '2027-05-01': '노동절',
+      '2027-05-03': '대체공휴일(노동절)',
+      '2027-05-05': '어린이날',
+      '2027-05-13': '부처님오신날',
+      '2027-06-06': '현충일',
+      '2027-07-17': '제헌절',
+      '2027-07-19': '대체공휴일(제헌절)',
+      '2027-08-15': '광복절',
+      '2027-08-16': '대체공휴일(광복절)',
+      '2027-09-14': '추석 연휴',
+      '2027-09-15': '추석',
+      '2027-09-16': '추석 연휴',
+      '2027-10-03': '개천절',
+      '2027-10-04': '대체공휴일(개천절)',
+      '2027-10-09': '한글날',
+      '2027-10-11': '대체공휴일(한글날)',
+      '2027-12-25': '성탄절',
+      '2027-12-27': '대체공휴일(성탄절)'
+    };
+
+    const DUTY_META = {
+      office: {
+        key: 'office',
+        label: '사무실 근로장학',
+        shortLabel: '사무실',
+        timeText: '19:00~24:00',
+        hours: 5,
+        cardBg: 'bg-blue-50/90 border-blue-200',
+        badgeBg: 'bg-blue-600 text-white'
+      },
+      council: {
+        key: 'council',
+        label: '사생회 근로',
+        shortLabel: '사생회',
+        timeText: '19:00~23:00',
+        hours: 4,
+        cardBg: 'bg-purple-50/90 border-purple-200',
+        badgeBg: 'bg-purple-600 text-white'
+      },
+      curfew: {
+        key: 'curfew',
+        label: '귀사',
+        shortLabel: '귀사',
+        timeText: '24:20~24:40',
+        hours: 0,
+        cardBg: 'bg-teal-50/90 border-teal-200',
+        badgeBg: 'bg-teal-600 text-white'
+      }
+    };
+
+    const DEFAULT_DUTY_CONFIG = {
+      office: { days: [false, true, true, true, true, true, false], count: 1 },
+      council: { days: [false, true, true, true, true, true, false], count: 1 },
+      curfew: { days: [true, true, true, true, true, false, false], count: 1 }
+    };
+
+    const DEFAULT_RULES = {
+      noSameDayDup: true,
+      allowDutyAndCurfew: true,
+      noConsecutive: true,
+      balanceCount: true,
+      autoHolidayOff: true,
+      keepCurfewOnHoliday: false
+    };
+
+    // =========================================================================
+    // 전역 상태
+    // =========================================================================
+    let app = null;
+    let auth = null;
+    let db = null;
+
+    const state = {
+      authUser: null,
+      me: null,
+      year: FIXED_YEAR,
+      month: 3,
+      isMonthLoading: false,
+      members: {}, // { [email]: MemberDoc }
+      dutyConfig: structuredClone(DEFAULT_DUTY_CONFIG),
+      rules: structuredClone(DEFAULT_RULES),
+      slots: {}, // { [slotId]: SlotDoc } (현재 월)
+      dayOverrides: {}, // { [dateStr]: DayOverrideDoc } (현재 월)
+      logs: [], // 현재 월 로그 배열
+      undoSnapshot: null, // snapshots/{monthKey}
+      filterMode: 'all',
+      filterMemberId: '',
+      activeTab: 'logs',
+      editModal: null,
+      confirmHandler: null,
+      unsubsGlobal: [],
+      unsubsMonth: []
+    };
+
+    // =========================================================================
+    // 안전한 DOM 생성 헬퍼 (XSS 방지: textContent 전용)
+    // =========================================================================
+    function h(tag, attrs = {}, children = []) {
+      const el = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs || {})) {
+        if (v === null || v === undefined || v === false) continue;
+        if (k === 'className') el.className = v;
+        else if (k === 'text') el.textContent = String(v);
+        else if (k === 'dataset' && typeof v === 'object') {
+          for (const [dk, dv] of Object.entries(v)) el.dataset[dk] = String(dv);
+        } else if (k.startsWith('on') && typeof v === 'function') {
+          el.addEventListener(k.slice(2).toLowerCase(), v);
+        } else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'value') {
+          el[k] = v;
+        } else {
+          el.setAttribute(k, String(v));
+        }
+      }
+      const list = Array.isArray(children) ? children : [children];
+      for (const child of list) {
+        if (child === null || child === undefined || child === false) continue;
+        if (typeof child === 'string' || typeof child === 'number') {
+          el.appendChild(document.createTextNode(String(child)));
+        } else {
+          el.appendChild(child);
+        }
+      }
+      return el;
+    }
+
+    function $(id) {
+      return document.getElementById(id);
+    }
+
+    function normalizeEmail(email) {
+      return String(email || '').trim().toLowerCase();
+    }
+
+    function isAdmin() {
+      return Boolean(state.me && state.me.active === true && state.me.isAdmin === true);
+    }
+
+    function isFirebaseConfigured() {
+      return (
+        FIREBASE_CONFIG.apiKey &&
+        !FIREBASE_CONFIG.apiKey.includes('YOUR_') &&
+        FIREBASE_CONFIG.projectId &&
+        !FIREBASE_CONFIG.projectId.includes('YOUR_')
+      );
+    }
+
+    function detectInAppBrowser() {
+      const ua = navigator.userAgent || '';
+      const isKakao = /KAKAOTALK/i.test(ua);
+      const isOtherInApp = /(NAVER|Instagram|FBAN|FBAV|Line\/|; wv\))/i.test(ua);
+      return { isInApp: isKakao || isOtherInApp, isKakao, isAndroid: /Android/i.test(ua), isIOS: /iPhone|iPad|iPod/i.test(ua) };
+    }
+
+    function getMonthKey(year = state.year, month = state.month) {
+      return `${year}-${String(month).padStart(2, '0')}`;
+    }
+
+    function formatDateStr(y, m, d) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+
+    function parseDateStr(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function addDays(dateStr, delta) {
+      const dt = parseDateStr(dateStr);
+      dt.setDate(dt.getDate() + delta);
+      return formatDateStr(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+    }
+
+    function makeSlotId(dateStr, dutyType, slotIndex) {
+      return `${dateStr}__${dutyType}__${slotIndex}`;
+    }
+
+    function getMemberList({ includeInactive = true } = {}) {
+      return Object.values(state.members)
+        .filter((m) => includeInactive || m.active !== false)
+        .sort((a, b) => {
+          if ((a.active !== false) !== (b.active !== false)) return a.active !== false ? -1 : 1;
+          return (a.order ?? 99) - (b.order ?? 99) || (a.name || '').localeCompare(b.name || '', 'ko');
+        });
+    }
+
+    function getMemberDisplayName(memberId, fallbackName = null) {
+      if (!memberId) return fallbackName || '';
+      const m = state.members[memberId];
+      if (!m) return fallbackName || memberId;
+      return m.active === false ? `${m.name}(비활성)` : m.name;
+    }
+
+    // =========================================================================
+    // 알림 / 오류 UI
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const styles = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warn: 'bg-amber-500 text-slate-950',
+        info: 'bg-slate-900 text-white'
+      };
+      const toast = h('div', {
+        className: `px-4 py-2.5 rounded-xl shadow-lg text-xs font-bold flex items-center justify-between gap-3 ${styles[type] || styles.info}`,
+        text: message
+      });
+      $('toastContainer').appendChild(toast);
+      setTimeout(() => toast.remove(), type === 'error' ? 5000 : 3200);
+    }
+
+    function showGlobalError(message) {
+      $('globalErrorText').textContent = message;
+      $('globalErrorBanner').classList.remove('hidden');
+    }
+
+    function clearGlobalError() {
+      $('globalErrorBanner').classList.add('hidden');
+      $('globalErrorText').textContent = '';
+    }
+
+    function formatFirebaseError(err, actionLabel = '작업') {
+      const code = err?.code || '';
+      if (code === 'CONFLICT') {
+        return '다른 임원이 방금 이 칸을 수정했습니다. 최신 상태를 확인한 뒤 다시 시도해 주세요.';
+      }
+      if (code === 'LOCKED_FORBIDDEN') {
+        return '잠긴 칸은 관리자만 수정하거나 잠금 상태를 변경할 수 있습니다.';
+      }
+      if (code === 'permission-denied') {
+        return `${actionLabel} 실패: 권한이 없습니다. (관리자 전용 기능이거나 비활성화된 계정입니다)`;
+      }
+      if (code === 'unavailable' || code === 'failed-precondition') {
+        return `${actionLabel} 실패: 네트워크 연결 또는 서버 상태를 확인해 주세요.`;
+      }
+      return `${actionLabel} 실패: ${err?.message || '알 수 없는 오류가 발생했습니다.'}`;
+    }
+
+    // =========================================================================
+    // 날짜 / 슬롯 구성 규칙 계산
+    // =========================================================================
+    function isDateEffectivelyOff(dateStr) {
+      if (state.dayOverrides[dateStr]) {
+        return Boolean(state.dayOverrides[dateStr].isOff);
+      }
+      if (state.rules.autoHolidayOff && HOLIDAYS_2027[dateStr]) {
+        return true;
+      }
+      return false;
+    }
+
+    function isDutyActiveOnDate(dateStr, dutyType) {
+      const dow = parseDateStr(dateStr).getDay();
+      const cfg = state.dutyConfig[dutyType];
+      if (!cfg || !cfg.days[dow]) return false;
+
+      const isOff = isDateEffectivelyOff(dateStr);
+      if (isOff) {
+        if (dutyType === 'curfew' && state.rules.keepCurfewOnHoliday) {
+          return true;
+        }
+        return false;
+      }
+      return true;
+    }
+
+    function getExpectedSlotsForDate(dateStr) {
+      const dow = parseDateStr(dateStr).getDay();
+      const result = [];
+      for (const dutyType of ['office', 'council', 'curfew']) {
+        if (!isDutyActiveOnDate(dateStr, dutyType)) continue;
+        if (dutyType === 'curfew' && dow === 0) {
+          result.push({ dateStr, dutyType: 'curfew', slotIndex: 0, requiredGender: 'M', label: '귀사(남)' });
+          result.push({ dateStr, dutyType: 'curfew', slotIndex: 1, requiredGender: 'F', label: '귀사(여)' });
+        } else {
+          const count = Math.max(1, Math.min(2, Number(state.dutyConfig[dutyType]?.count || 1)));
+          for (let i = 0; i < count; i++) {
+            result.push({
+              dateStr,
+              dutyType,
+              slotIndex: i,
+              requiredGender: null,
+              label: count > 1 ? `${DUTY_META[dutyType].shortLabel} ${i + 1}` : DUTY_META[dutyType].shortLabel
+            });
+          }
+        }
+      }
+      return result;
+    }
+
+    function getDaysInMonth(year, month) {
+      return new Date(year, month, 0).getDate();
+    }
+
+    // =========================================================================
+    // 게이트 화면 (설정 미입력 / 인앱 브라우저 / 로그인 / 미등록·비활성 차단)
+    // =========================================================================
+    function renderGate(titleMsg, extraNodes = []) {
+      $('appRoot').classList.add('hidden');
+      $('gateScreen').classList.remove('hidden');
+      $('gateMessage').textContent = titleMsg;
+      const container = $('gateExtra');
+      container.replaceChildren(...extraNodes);
+    }
+
+    function showAppScreen() {
+      $('gateScreen').classList.add('hidden');
+      $('appRoot').classList.remove('hidden');
+    }
+
+    function setupInAppBanner() {
+      const info = detectInAppBrowser();
+      if (!info.isInApp) return info;
+      $('inAppBanner').classList.remove('hidden');
+      $('btnOpenExternal').onclick = () => {
+        const url = window.location.href;
+        if (info.isKakao) {
+          window.location.href = `kakaotalk://web/openExternal?url=${encodeURIComponent(url)}`;
+        } else if (info.isAndroid) {
+          const stripped = url.replace(/^https?:\/\//, '');
+          window.location.href = `intent://${stripped}#Intent;scheme=https;package=com.android.chrome;end`;
+        } else {
+          showToast('우측 하단 또는 상단 메뉴에서 "Safari로 열기"를 선택해 주세요.', 'warn');
+        }
+      };
+      $('btnCopyUrl').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          showToast('주소가 복사되었습니다. Chrome/Safari에 붙여넣어 열어주세요.', 'success');
+        } catch {
+          showToast('복사에 실패했습니다. 주소창 링크를 직접 복사해 주세요.', 'error');
+        }
+      };
+      return info;
+    }
+
+    // =========================================================================
+    // 인증 및 Firebase 초기 연결
+    // =========================================================================
+    async function boot() {
+      const inAppInfo = setupInAppBanner();
+      bindStaticEvents();
+
+      if (!isFirebaseConfigured()) {
+        renderGate(
+          'Firebase 프로젝트 설정값이 아직 입력되지 않았습니다. index.html 상단의 FIREBASE_CONFIG 객체에 apiKey, authDomain, projectId 등을 입력한 뒤 다시 열어 주세요.',
+          [
+            h('div', {
+              className: 'text-left text-xs bg-slate-100 p-3 rounded-xl text-slate-700 font-mono leading-relaxed',
+              text: 'const FIREBASE_CONFIG = {\n  apiKey: "...",\n  authDomain: "...",\n  projectId: "...",\n  ...\n};'
+            })
+          ]
+        );
+        return;
+      }
+
+      try {
+        app = initializeApp(FIREBASE_CONFIG);
+        auth = getAuth(app);
+        db = getFirestore(app);
+      } catch (err) {
+        renderGate(`Firebase 초기화 오류: ${err.message}`);
+        return;
+      }
+
+      // Redirect 로그인 결과 확인
+      try {
+        await getRedirectResult(auth);
+      } catch (err) {
+        showGlobalError(`로그인 처리 중 오류: ${err.message}`);
+      }
+
+      onAuthStateChanged(auth, async (user) => {
+        cleanupAllListeners();
+        state.authUser = user;
+        state.me = null;
+
+        if (!user) {
+          const nodes = [];
+          if (inAppInfo.isInApp) {
+            nodes.push(
+              h('div', { className: 'p-3 rounded-xl bg-amber-50 border border-amber-300 text-left text-xs text-amber-950 space-y-1.5' }, [
+                h('p', { className: 'font-bold', text: '⚠️ 인앱 브라우저에서는 Google 로그인이 차단됩니다.' }),
+                h('p', { text: inAppInfo.isIOS ? '우측 하단 [···] → [Safari로 열기]를 눌러 접속해 주세요.' : '아래 버튼으로 외부 브라우저(Chrome 등)에서 열어 주세요.' })
+              ])
+            );
+          }
+          const btnLogin = h('button', {
+            className: 'w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm disabled:opacity-50',
+            text: 'Google 계정으로 로그인',
+            onClick: () => handleGoogleLogin(inAppInfo)
+          });
+          nodes.push(btnLogin);
+          renderGate('42대 사생회 임원으로 등록된 Google 계정으로 로그인해 주세요.', nodes);
+          return;
+        }
+
+        // 로그인 성공 → 허용 임원 목록 확인
+        const email = normalizeEmail(user.email);
+        renderGate(`${email} 계정의 임원 권한을 확인하고 있습니다...`);
+
+        try {
+          const myDocRef = doc(db, 'members', email);
+          const mySnap = await getDoc(myDocRef);
+          if (!mySnap.exists()) {
+            renderGate(
+              `로그인된 계정(${email})은 42대 임원 허용 목록에 등록되어 있지 않습니다. 생활부장에게 Google 이메일 등록을 요청해 주세요.`,
+              [
+                h('button', {
+                  className: 'w-full py-2.5 rounded-xl bg-slate-800 text-white font-bold text-sm hover:bg-slate-900',
+                  text: '다른 계정으로 로그인 (로그아웃)',
+                  onClick: () => signOut(auth)
+                })
+              ]
+            );
+            return;
+          }
+
+          const myData = { email, ...mySnap.data() };
+          if (myData.active === false) {
+            renderGate(
+              `${myData.name || email} 계정은 비활성화 처리되어 접근할 수 없습니다. 생활부장에게 문의해 주세요.`,
+              [
+                h('button', {
+                  className: 'w-full py-2.5 rounded-xl bg-slate-800 text-white font-bold text-sm hover:bg-slate-900',
+                  text: '로그아웃',
+                  onClick: () => signOut(auth)
+                })
+              ]
+            );
+            return;
+          }
+
+          state.me = myData;
+          clearGlobalError();
+          showAppScreen();
+          updateUserHeaderUI();
+          subscribeGlobalData();
+          subscribeMonthData(state.year, state.month);
+        } catch (err) {
+          renderGate(formatFirebaseError(err, '임원 권한 확인'), [
+            h('button', {
+              className: 'w-full py-2.5 rounded-xl bg-slate-800 text-white font-bold text-sm hover:bg-slate-900',
+              text: '로그아웃',
+              onClick: () => signOut(auth)
+            })
+          ]);
+        }
+      });
+    }
+
+    async function handleGoogleLogin(inAppInfo) {
+      if (inAppInfo.isInApp) {
+        showToast('카카오톡 등 인앱 브라우저에서는 Google 로그인이 차단됩니다. 외부 브라우저로 열어 주세요!', 'error');
+        return;
+      }
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (err) {
+        if (err.code === 'auth/popup-blocked' || err.code === 'auth/popup-closed-by-user') {
+          try {
+            await signInWithRedirect(auth, provider);
+          } catch (redirectErr) {
+            showGlobalError(`로그인 실패: ${redirectErr.message}`);
+          }
+        } else {
+          showGlobalError(`로그인 실패: ${err.message}`);
+        }
+      }
+    }
+
+    // =========================================================================
+    // Firestore 실시간 구독 (전역 + 월별)
+    // =========================================================================
+    function cleanupAllListeners() {
+      state.unsubsGlobal.forEach((u) => { try { u(); } catch {} });
+      state.unsubsGlobal = [];
+      cleanupMonthListeners();
+    }
+
+    function cleanupMonthListeners() {
+      state.unsubsMonth.forEach((u) => { try { u(); } catch {} });
+      state.unsubsMonth = [];
+    }
+
+    function subscribeGlobalData() {
+      // 1) 임원 목록 (활성 + 비활성 모두 로드)
+      const unsubMembers = onSnapshot(
+        collection(db, 'members'),
+        (snap) => {
+          const map = {};
+          snap.forEach((d) => {
+            map[d.id] = { email: d.id, ...d.data() };
+          });
+          state.members = map;
+
+          // 본인 권한이 실시간으로 변경/비활성화되었는지 즉시 반영
+          if (state.authUser) {
+            const myEmail = normalizeEmail(state.authUser.email);
+            const updatedMe = map[myEmail];
+            if (!updatedMe || updatedMe.active === false) {
+              cleanupAllListeners();
+              renderGate('계정이 비활성화되었거나 접근 권한이 회수되었습니다.', [
+                h('button', {
+                  className: 'w-full py-2.5 rounded-xl bg-slate-800 text-white font-bold text-sm',
+                  text: '로그아웃',
+                  onClick: () => signOut(auth)
+                })
+              ]);
+              return;
+            }
+            state.me = updatedMe;
+            updateUserHeaderUI();
+          }
+
+          renderMemberFilterOptions();
+          renderAll();
+        },
+        (err) => showGlobalError(formatFirebaseError(err, '임원 목록 불러오기'))
+      );
+
+      // 2) 공용 설정 (dutyConfig, rules)
+      const unsubConfig = onSnapshot(
+        doc(db, 'config', 'app'),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            if (d.dutyConfig) {
+              state.dutyConfig = {
+                office: { ...DEFAULT_DUTY_CONFIG.office, ...(d.dutyConfig.office || {}) },
+                council: { ...DEFAULT_DUTY_CONFIG.council, ...(d.dutyConfig.council || {}) },
+                curfew: { ...DEFAULT_DUTY_CONFIG.curfew, ...(d.dutyConfig.curfew || {}) }
+              };
+            }
+            if (d.rules) {
+              state.rules = { ...DEFAULT_RULES, ...d.rules };
+            }
+          }
+          renderAll();
+        },
+        (err) => showGlobalError(formatFirebaseError(err, '근무 설정 불러오기'))
+      );
+
+      state.unsubsGlobal.push(unsubMembers, unsubConfig);
+    }
+
+    function subscribeMonthData(year, month) {
+      cleanupMonthListeners();
+      state.year = FIXED_YEAR;
+      state.month = month;
+      state.slots = {};
+      state.dayOverrides = {};
+      state.logs = [];
+      state.undoSnapshot = null;
+
+      setMonthLoading(true);
+      updateMonthNavUI();
+
+      const monthKey = getMonthKey(FIXED_YEAR, month);
+      const ready = { slots: false, overrides: false, logs: false, snap: !isAdmin() };
+
+      const checkAllReady = () => {
+        if (ready.slots && ready.overrides && ready.logs && ready.snap) {
+          setMonthLoading(false);
+          renderAll();
+        }
+      };
+
+      // 1) 해당 월 슬롯들
+      const unsubSlots = onSnapshot(
+        query(collection(db, 'slots'), where('monthKey', '==', monthKey)),
+        (snap) => {
+          const nextSlots = {};
+          snap.forEach((d) => {
+            nextSlots[d.id] = { id: d.id, ...d.data() };
+          });
+          state.slots = nextSlots;
+          ready.slots = true;
+          checkSlotModalConflictLive();
+          if (!state.isMonthLoading) renderAll();
+          else checkAllReady();
+        },
+        (err) => {
+          setMonthLoading(false);
+          showGlobalError(formatFirebaseError(err, `${month}월 근무표 불러오기`));
+        }
+      );
+
+      // 2) 해당 월 휴무 오버라이드
+      const unsubOverrides = onSnapshot(
+        query(collection(db, 'dayOverrides'), where('monthKey', '==', monthKey)),
+        (snap) => {
+          const map = {};
+          snap.forEach((d) => {
+            map[d.id] = { dateStr: d.id, ...d.data() };
+          });
+          state.dayOverrides = map;
+          ready.overrides = true;
+          if (!state.isMonthLoading) renderAll();
+          else checkAllReady();
+        },
+        (err) => {
+          setMonthLoading(false);
+          showGlobalError(formatFirebaseError(err, `${month}월 휴무 설정 불러오기`));
+        }
+      );
+
+      // 3) 해당 월 변경 이력
+      const unsubLogs = onSnapshot(
+        query(collection(db, 'logs'), where('monthKey', '==', monthKey)),
+        (snap) => {
+          const arr = [];
+          snap.forEach((d) => {
+            arr.push({ id: d.id, ...d.data() });
+          });
+          arr.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+          state.logs = arr;
+          ready.logs = true;
+          if (!state.isMonthLoading) renderAll();
+          else checkAllReady();
+        },
+        (err) => {
+          setMonthLoading(false);
+          showGlobalError(formatFirebaseError(err, `${month}월 변경 이력 불러오기`));
+        }
+      );
+
+      state.unsubsMonth.push(unsubSlots, unsubOverrides, unsubLogs);
+
+      // 4) 관리자 전용 직전 상태 백업 스냅샷 구독
+      if (isAdmin()) {
+        const unsubSnap = onSnapshot(
+          doc(db, 'snapshots', monthKey),
+          (snap) => {
+            state.undoSnapshot = snap.exists() ? snap.data() : null;
+            ready.snap = true;
+            updateUndoButtonUI();
+            if (state.isMonthLoading) checkAllReady();
+          },
+          () => {
+            ready.snap = true;
+            state.undoSnapshot = null;
+            updateUndoButtonUI();
+            if (state.isMonthLoading) checkAllReady();
+          }
+        );
+        state.unsubsMonth.push(unsubSnap);
+      }
+    }
+
+    function setMonthLoading(loading) {
+      state.isMonthLoading = loading;
+      const overlay = $('monthLoadingOverlay');
+      if (loading) {
+        $('monthLoadingText').textContent = `2027년 ${state.month}월 데이터를 불러오는 중...`;
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+      }
+      ['btnRandomAssign', 'btnClearUnlocked', 'btnClearAll', 'btnUndoBatch', 'btnMarkAllReported'].forEach((id) => {
+        const btn = $(id);
+        if (btn) btn.disabled = loading;
+      });
+    }
+
+    // =========================================================================
+    // 헤더 / 툴바 UI 갱신
+    // =========================================================================
+    function updateUserHeaderUI() {
+      if (!state.me) return;
+      $('currentUserBadge').textContent = `${state.me.role || ''} ${state.me.name || state.me.email}`.trim();
+      const roleBadge = $('currentRoleBadge');
+      if (isAdmin()) {
+        roleBadge.textContent = '관리자';
+        roleBadge.className = 'px-1.5 py-0.5 rounded bg-blue-600 text-white font-bold';
+        $('adminBatchControls').classList.remove('hidden');
+        $('btnMarkAllReported').classList.remove('hidden');
+      } else {
+        roleBadge.textContent = '임원';
+        roleBadge.className = 'px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold';
+        $('adminBatchControls').classList.add('hidden');
+        $('btnMarkAllReported').classList.add('hidden');
+      }
+      updateUndoButtonUI();
+    }
+
+    function updateMonthNavUI() {
+      $('monthSelect').value = String(state.month);
+      $('btnPrevMonth').disabled = state.month <= 1;
+      $('btnNextMonth').disabled = state.month >= 12;
+    }
+
+    function updateUndoButtonUI() {
+      const btn = $('btnUndoBatch');
+      if (!btn) return;
+      if (isAdmin() && state.undoSnapshot) {
+        btn.classList.remove('hidden');
+        btn.textContent = `↩️ 직전 상태로 되돌리기 (${state.undoSnapshot.actionLabel || '백업'})`;
+      } else {
+        btn.classList.add('hidden');
+      }
+    }
+
+    function renderMemberFilterOptions() {
+      const select = $('filterMemberSelect');
+      const prevVal = state.filterMemberId;
+      select.replaceChildren(h('option', { value: '', text: '임원별 보기...' }));
+      for (const m of getMemberList({ includeInactive: true })) {
+        const label = `${m.name} (${m.role || ''}${m.active === false ? ' · 비활성' : ''})`;
+        select.appendChild(h('option', { value: m.email, text: label, selected: m.email === prevVal }));
+      }
+    }
+
+    // =========================================================================
+    // 전체 렌더링
+    // =========================================================================
+    function renderAll() {
+      if (!state.me) return;
+      renderUnreportedBanner();
+      renderMyNextDutyChip();
+      renderCalendar();
+      renderSidebar();
+    }
+
+    function getUnreportedSlots() {
+      return Object.values(state.slots).filter((s) => s.reportStatus === 'unreported');
+    }
+
+    function renderUnreportedBanner() {
+      const unreported = getUnreportedSlots();
+      const banner = $('unreportedBanner');
+      if (unreported.length === 0) {
+        banner.classList.add('hidden');
+        return;
+      }
+      banner.classList.remove('hidden');
+      $('unreportedBannerText').textContent = `2027년 ${state.month}월 선생님 미보고 변경 건이 ${unreported.length}건 있습니다.`;
+    }
+
+    function renderMyNextDutyChip() {
+      const chip = $('myNextDutyChip');
+      if (!state.me) return;
+      const today = new Date();
+      const todayStr = formatDateStr(today.getFullYear(), today.getMonth() + 1, today.getDate());
+      const mySlots = Object.values(state.slots)
+        .filter((s) => s.memberId === state.me.email && s.dateStr >= todayStr)
+        .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+
+      if (mySlots.length === 0) {
+        chip.textContent = `${state.month}월 내 예정 근무 없음`;
+        return;
+      }
+      const next = mySlots[0];
+      const diffMs = parseDateStr(next.dateStr) - parseDateStr(todayStr);
+      const diffDays = Math.round(diffMs / 86400000);
+      const dLabel = diffDays === 0 ? 'D-Day' : `D-${diffDays}`;
+      chip.textContent = `내 다음 근무: ${next.dateStr.slice(5)} ${DUTY_META[next.dutyType]?.shortLabel || ''} (${dLabel})`;
+    }
+
+    // =========================================================================
+    // 달력 렌더링 (2027년 고정 / XSS 안전)
+    // =========================================================================
+    function renderCalendar() {
+      const body = $('calendarBody');
+      body.replaceChildren();
+
+      const firstDow = new Date(FIXED_YEAR, state.month - 1, 1).getDay();
+      const daysInMonth = getDaysInMonth(FIXED_YEAR, state.month);
+      const totalCells = Math.ceil((firstDow + daysInMonth) / 7) * 7;
+
+      for (let cellIdx = 0; cellIdx < totalCells; cellIdx++) {
+        const dayNum = cellIdx - firstDow + 1;
+        if (dayNum < 1 || dayNum > daysInMonth) {
+          body.appendChild(h('div', { className: 'min-h-[126px] bg-slate-50/70' }));
+          continue;
+        }
+
+        const dateStr = formatDateStr(FIXED_YEAR, state.month, dayNum);
+        const dow = cellIdx % 7;
+        const holidayName = HOLIDAYS_2027[dateStr] || null;
+        const isOff = isDateEffectivelyOff(dateStr);
+        const hasManualOverride = Boolean(state.dayOverrides[dateStr]);
+
+        const cell = h('div', {
+          className: `min-h-[132px] p-2 flex flex-col gap-1.5 ${isOff ? 'bg-rose-50/40' : 'bg-white'}`
+        });
+
+        // 날짜 상단 헤더
+        const dayColor = (dow === 0 || holidayName) ? 'text-rose-600' : dow === 6 ? 'text-blue-600' : 'text-slate-800';
+        const dayBtn = h('button', {
+          className: `text-xs font-extrabold px-1.5 py-0.5 rounded-md ${dayColor} ${isAdmin() ? 'hover:bg-slate-200 cursor-pointer' : 'cursor-default'}`,
+          title: isAdmin() ? '클릭하여 휴무/정상근무 전환 (관리자 전용)' : '',
+          text: String(dayNum),
+          onClick: () => {
+            if (!isAdmin() || state.isMonthLoading) return;
+            toggleDateHolidayOverride(dateStr);
+          }
+        });
+
+        const badgesWrap = h('div', { className: 'flex items-center gap-1 flex-wrap justify-end' });
+        if (holidayName) {
+          badgesWrap.appendChild(h('span', {
+            className: 'text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold truncate max-w-[92px]',
+            title: holidayName,
+            text: holidayName
+          }));
+        }
+        if (isOff && !holidayName) {
+          badgesWrap.appendChild(h('span', {
+            className: 'text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold',
+            text: '휴무'
+          }));
+        } else if (!isOff && holidayName && hasManualOverride) {
+          badgesWrap.appendChild(h('span', {
+            className: 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold',
+            text: '정상근무'
+          }));
+        }
+
+        cell.appendChild(h('div', { className: 'flex items-start justify-between gap-1' }, [dayBtn, badgesWrap]));
+
+        // 슬롯 목록
+        const expectedSlots = getExpectedSlotsForDate(dateStr);
+        if (expectedSlots.length === 0) {
+          cell.appendChild(h('div', {
+            className: 'flex-1 flex items-center justify-center text-[11px] text-slate-400 font-medium',
+            text: isOff ? '휴무일' : '근무 없음'
+          }));
+          body.appendChild(cell);
+          continue;
+        }
+
+        // 일요일 귀사 남녀 페어 체크
+        if (dow === 0) {
+          const s0 = state.slots[makeSlotId(dateStr, 'curfew', 0)];
+          const s1 = state.slots[makeSlotId(dateStr, 'curfew', 1)];
+          if (s0?.memberId && s1?.memberId) {
+            const g0 = state.members[s0.memberId]?.gender;
+            const g1 = state.members[s1.memberId]?.gender;
+            if (g0 && g1 && g0 === g1) {
+              cell.appendChild(h('div', {
+                className: 'text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold text-center',
+                text: '⚠️ 남녀 페어 확인'
+              }));
+            }
+          }
+        }
+
+        for (const spec of expectedSlots) {
+          cell.appendChild(renderSlotCard(spec));
+        }
+
+        body.appendChild(cell);
+      }
+    }
+
+    function matchesFilter(slotDoc) {
+      if (state.filterMode === 'all') return true;
+      if (state.filterMode === 'mine') return Boolean(slotDoc && slotDoc.memberId === state.me?.email);
+      if (state.filterMode === 'unreported') return Boolean(slotDoc && slotDoc.reportStatus === 'unreported');
+      if (state.filterMode === 'changed') return Boolean(slotDoc && slotDoc.lastChange);
+      if (state.filterMode === 'member') return Boolean(slotDoc && slotDoc.memberId === state.filterMemberId);
+      return true;
+    }
+
+    function renderSlotCard(spec) {
+      const slotId = makeSlotId(spec.dateStr, spec.dutyType, spec.slotIndex);
+      const slotDoc = state.slots[slotId] || null;
+      const meta = DUTY_META[spec.dutyType];
+      const assignedId = slotDoc?.memberId || null;
+      const isMine = Boolean(assignedId && assignedId === state.me?.email);
+      const isMatch = matchesFilter(slotDoc);
+      const isLocked = Boolean(slotDoc?.locked);
+
+      const cardClasses = [
+        'slot-card w-full text-left p-1.5 rounded-xl border text-xs',
+        meta.cardBg,
+        isMine ? 'my-duty-highlight' : '',
+        !isMatch ? 'dimmed-slot' : '',
+        (isLocked && !isAdmin()) ? 'cursor-not-allowed' : 'cursor-pointer'
+      ].join(' ');
+
+      const topRow = h('div', { className: 'flex items-center justify-between gap-1' }, [
+        h('span', { className: `text-[10px] px-1.5 py-0.5 rounded font-bold ${meta.badgeBg}`, text: spec.label }),
+        h('div', { className: 'flex items-center gap-1' }, [
+          slotDoc?.reportStatus === 'unreported'
+            ? h('span', { className: 'text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold', text: '🚨미보고' })
+            : null,
+          slotDoc?.reportStatus === 'reported'
+            ? h('span', { className: 'text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white font-bold', text: '보고완료' })
+            : null,
+          isLocked ? h('span', { title: '잠김 (관리자 전용)', text: '🔒' }) : null
+        ])
+      ]);
+
+      const nameRow = h('div', {
+        className: `mt-1 font-bold truncate ${assignedId ? 'text-slate-900' : 'text-slate-400 font-medium'}`,
+        text: assignedId ? getMemberDisplayName(assignedId, slotDoc?.memberName) : '(빈칸)'
+      });
+
+      const children = [topRow, nameRow];
+
+      // 변경자 배지 표시
+      if (slotDoc?.lastChange) {
+        const lc = slotDoc.lastChange;
+        const fromTxt = lc.fromMemberName || '빈칸';
+        const toTxt = lc.toMemberName || '빈칸';
+        children.push(
+          h('div', {
+            className: 'mt-1 text-[10px] text-slate-600 bg-white/80 rounded px-1.5 py-0.5 truncate border border-slate-200/70',
+            title: `${lc.changedByName}: ${fromTxt} → ${toTxt}${lc.reason ? ` (${lc.reason})` : ''}`,
+            text: `✏️ ${lc.changedByName} (${fromTxt}→${toTxt})`
+          })
+        );
+      }
+
+      return h('button', {
+        type: 'button',
+        className: cardClasses,
+        onClick: () => openSlotModal(spec)
+      }, children);
+    }
+
+    // =========================================================================
+    // 슬롯 수정 모달 + 트랜잭션 + 충돌 감지 + 보고 확인 우회 차단
+    // =========================================================================
+    function needsTeacherReport(slotDoc, targetMemberId) {
+      const currentMemberId = slotDoc?.memberId || null;
+      const hadPrev = Boolean(slotDoc?.hadInitialAssignment);
+
+      // 1) 이미 배정된 칸에서 다른 사람으로 바꾸거나, 빈칸으로 비우는 경우 -> 필수!
+      if (currentMemberId && targetMemberId !== currentMemberId) {
+        return {
+          required: true,
+          hint: targetMemberId
+            ? '기존 배정자를 대타/교환 변경합니다. 행정실·사감 선생님께 말씀드렸는지 선택해 주세요.'
+            : '기존 배정자를 비웁니다(근무 취소/공석). 선생님 보고 여부를 반드시 선택해 주세요.'
+        };
+      }
+      // 2) 이전에 배정되었다가 빈칸이 된 칸에 다시 배정하는 경우 (빈칸 저장 후 재배정 우회 차단!) -> 필수!
+      if (!currentMemberId && hadPrev && targetMemberId) {
+        const prevName = slotDoc?.lastAssignedMemberName || '이전 근무자';
+        return {
+          required: true,
+          hint: `이전에 ${prevName}님이 배정되었다가 비워진 칸을 재배정합니다. 선생님 보고 여부를 반드시 선택해 주세요.`
+        };
+      }
+      return { required: false, hint: '' };
+    }
+
+    function openSlotModal(spec) {
+      if (state.isMonthLoading) return;
+      const slotId = makeSlotId(spec.dateStr, spec.dutyType, spec.slotIndex);
+      const slotDoc = state.slots[slotId] || null;
+
+      if (slotDoc?.locked && !isAdmin()) {
+        showToast('잠긴 칸(🔒)은 관리자만 수정할 수 있습니다.', 'warn');
+        return;
+      }
+
+      state.editModal = {
+        spec,
+        slotId,
+        openedVersion: slotDoc?.version || 0
+      };
+
+      const dowLabel = WEEKDAY_LABELS[parseDateStr(spec.dateStr).getDay()];
+      $('slotModalTitle').textContent = `${spec.dateStr} (${dowLabel}) · ${spec.label}`;
+      $('slotModalSubtitle').textContent = `${DUTY_META[spec.dutyType].label} (${DUTY_META[spec.dutyType].timeText})`;
+      $('slotAutoActor').textContent = `${state.me.role || ''} ${state.me.name}`.trim();
+      $('slotConflictBox').classList.add('hidden');
+      $('slotReasonInput').value = '';
+
+      // 최근 변경 이력 표시
+      const histBox = $('slotHistoryBox');
+      histBox.replaceChildren();
+      if (slotDoc?.lastChange) {
+        const lc = slotDoc.lastChange;
+        histBox.classList.remove('hidden');
+        histBox.appendChild(h('p', { className: 'font-bold text-slate-700', text: '최근 변경 기록' }));
+        histBox.appendChild(h('p', {
+          className: 'text-slate-600',
+          text: `${lc.changedByName}님이 [${lc.fromMemberName || '빈칸'} → ${lc.toMemberName || '빈칸'}] 변경`
+        }));
+        if (lc.reason) {
+          histBox.appendChild(h('p', { className: 'text-slate-500', text: `사유: ${lc.reason}` }));
+        }
+        if (slotDoc.reportStatus === 'reported') {
+          histBox.appendChild(h('p', { className: 'text-emerald-700 font-semibold', text: `✅ 보고 완료 (${slotDoc.reportedByName || ''})` }));
+        } else if (slotDoc.reportStatus === 'unreported') {
+          histBox.appendChild(h('p', { className: 'text-rose-700 font-semibold', text: '🚨 선생님 미보고 상태' }));
+        }
+      } else {
+        histBox.classList.add('hidden');
+      }
+
+      // 임원 드롭다운 (활성 임원 + 현재 배정된 비활성 임원이 있다면 포함)
+      const select = $('slotMemberSelect');
+      select.replaceChildren(h('option', { value: '', text: '-- 빈칸 (배정 안 함) --' }));
+
+      const activeMembers = getMemberList({ includeInactive: false });
+      const reqGender = spec.requiredGender;
+      const sorted = [...activeMembers].sort((a, b) => {
+        if (reqGender) {
+          const am = a.gender === reqGender ? 0 : 1;
+          const bm = b.gender === reqGender ? 0 : 1;
+          if (am !== bm) return am - bm;
+        }
+        return (a.order ?? 99) - (b.order ?? 99) || a.name.localeCompare(b.name, 'ko');
+      });
+
+      for (const m of sorted) {
+        const gLabel = m.gender === 'M' ? '남' : '여';
+        const tag = reqGender && m.gender !== reqGender ? ' [성별 불일치]' : '';
+        select.appendChild(h('option', {
+          value: m.email,
+          text: `${m.name} (${m.role || ''} · ${gLabel})${tag}`,
+          selected: slotDoc?.memberId === m.email
+        }));
+      }
+
+      // 만약 현재 배정자가 비활성화된 임원이라면 선택값 유지를 위해 추가
+      if (slotDoc?.memberId && !activeMembers.some((m) => m.email === slotDoc.memberId)) {
+        select.appendChild(h('option', {
+          value: slotDoc.memberId,
+          text: `${getMemberDisplayName(slotDoc.memberId, slotDoc.memberName)} [현재 배정]`,
+          selected: true
+        }));
+      }
+
+      // 잠금 체크박스 (관리자 전용)
+      if (isAdmin()) {
+        $('slotLockSection').classList.remove('hidden');
+        $('slotLockCheckbox').checked = Boolean(slotDoc?.locked);
+      } else {
+        $('slotLockSection').classList.add('hidden');
+        $('slotLockCheckbox').checked = false;
+      }
+
+      // 미보고 상태일 때 원클릭 보고 완료 버튼
+      const btnReport = $('btnMarkSingleReported');
+      if (slotDoc?.reportStatus === 'unreported') {
+        btnReport.classList.remove('hidden');
+      } else {
+        btnReport.classList.add('hidden');
+      }
+
+      // 라디오 초기화
+      document.querySelectorAll('input[name="teacherReported"]').forEach((r) => { r.checked = false; });
+
+      updateSlotModalDynamicState();
+      $('slotModal').classList.remove('hidden');
+    }
+
+    function updateSlotModalDynamicState() {
+      if (!state.editModal) return;
+      const { spec, slotId } = state.editModal;
+      const slotDoc = state.slots[slotId] || null;
+      const selectedId = $('slotMemberSelect').value || null;
+
+      // 성별 경고
+      const warnEl = $('slotGenderWarn');
+      if (spec.requiredGender && selectedId) {
+        const g = state.members[selectedId]?.gender;
+        if (g && g !== spec.requiredGender) {
+          warnEl.textContent = `⚠️ 이 칸은 ${spec.requiredGender === 'M' ? '남자' : '여자'} 임원 자리입니다. 일요일 귀사 남녀 페어 규칙을 확인하세요.`;
+          warnEl.classList.remove('hidden');
+        } else {
+          warnEl.classList.add('hidden');
+        }
+      } else {
+        warnEl.classList.add('hidden');
+      }
+
+      // 선생님 보고 필수 여부 체크
+      const check = needsTeacherReport(slotDoc, selectedId);
+      const sec = $('teacherReportSection');
+      const saveBtn = $('btnSaveSlotModal');
+      if (check.required) {
+        sec.classList.remove('hidden');
+        $('teacherReportHint').textContent = check.hint;
+        const checkedRadio = document.querySelector('input[name="teacherReported"]:checked');
+        saveBtn.disabled = !checkedRadio;
+      } else {
+        sec.classList.add('hidden');
+        saveBtn.disabled = false;
+      }
+    }
+
+    function checkSlotModalConflictLive() {
+      if (!state.editModal || $('slotModal').classList.contains('hidden')) return;
+      const latest = state.slots[state.editModal.slotId] || null;
+      const latestVersion = latest?.version || 0;
+      if (latestVersion !== state.editModal.openedVersion) {
+        const who = latest?.updatedByName || '다른 임원';
+        const curName = latest?.memberId ? getMemberDisplayName(latest.memberId, latest.memberName) : '빈칸';
+        $('slotConflictText').textContent = `⚠️ 방금 ${who}님이 이 칸을 수정했습니다. (최신 배정: ${curName}) 덮어쓰기를 방지하려면 다시 불러오세요.`;
+        $('slotConflictBox').classList.remove('hidden');
+      }
+    }
+
+    async function saveSlotModal() {
+      if (!state.editModal || state.isMonthLoading) return;
+      const { spec, slotId, openedVersion } = state.editModal;
+      const targetMemberId = $('slotMemberSelect').value || null;
+      const targetMemberName = targetMemberId ? (state.members[targetMemberId]?.name || targetMemberId) : null;
+      const reason = $('slotReasonInput').value.trim();
+      const wantLock = isAdmin() ? $('slotLockCheckbox').checked : false;
+      const reportRadio = document.querySelector('input[name="teacherReported"]:checked')?.value || null;
+
+      const saveBtn = $('btnSaveSlotModal');
+      saveBtn.disabled = true;
+      saveBtn.textContent = '저장 중...';
+
+      try {
+        await runTransaction(db, async (tx) => {
+          const slotRef = doc(db, 'slots', slotId);
+          const snap = await tx.get(slotRef);
+          const latest = snap.exists() ? snap.data() : null;
+          const latestVersion = latest ? (latest.version || 0) : 0;
+
+          if (latestVersion !== openedVersion) {
+            throw Object.assign(new Error('CONFLICT'), { code: 'CONFLICT', latest });
+          }
+
+          if (!isAdmin() && ((latest && latest.locked) || wantLock)) {
+            throw Object.assign(new Error('LOCKED_FORBIDDEN'), { code: 'LOCKED_FORBIDDEN' });
+          }
+
+          const prevMemberId = latest?.memberId || null;
+          const prevMemberName = prevMemberId ? (state.members[prevMemberId]?.name || latest?.memberName || prevMemberId) : null;
+          const check = needsTeacherReport(latest, targetMemberId);
+
+          if (check.required && !reportRadio) {
+            throw new Error('선생님 보고 여부(예/아니오)를 반드시 선택해 주세요.');
+          }
+
+          const memberChanged = prevMemberId !== targetMemberId;
+          const lockChanged = Boolean(latest?.locked) !== wantLock;
+          if (!memberChanged && !lockChanged) {
+            return;
+          }
+
+          const nowMs = Date.now();
+          const changeId = `${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+
+          let reportStatus = latest?.reportStatus || 'none';
+          let reportedByName = latest?.reportedByName || null;
+          let reportedAtMs = latest?.reportedAtMs || null;
+
+          if (check.required) {
+            reportStatus = reportRadio;
+            if (reportRadio === 'reported') {
+              reportedByName = state.me.name;
+              reportedAtMs = nowMs;
+            } else {
+              reportedByName = null;
+              reportedAtMs = null;
+            }
+          }
+
+          const hadInitialAssignment = Boolean(latest?.hadInitialAssignment) || Boolean(targetMemberId);
+          const lastAssignedMemberId = prevMemberId || latest?.lastAssignedMemberId || targetMemberId || null;
+          const lastAssignedMemberName = prevMemberName || latest?.lastAssignedMemberName || targetMemberName || null;
+
+          const lastChange = memberChanged
+            ? {
+                changeId,
+                fromMemberId: prevMemberId,
+                fromMemberName: prevMemberName,
+                toMemberId: targetMemberId,
+                toMemberName: targetMemberName,
+                changedById: state.me.email,
+                changedByName: state.me.name,
+                changedAtMs: nowMs,
+                reason
+              }
+            : (latest?.lastChange || null);
+
+          const nextDoc = {
+            monthKey: getMonthKey(),
+            dateStr: spec.dateStr,
+            dutyType: spec.dutyType,
+            slotIndex: spec.slotIndex,
+            memberId: targetMemberId,
+            memberName: targetMemberName,
+            locked: isAdmin() ? wantLock : Boolean(latest?.locked),
+            version: latestVersion + 1,
+            hadInitialAssignment,
+            lastAssignedMemberId,
+            lastAssignedMemberName,
+            reportStatus,
+            reportedByName,
+            reportedAtMs,
+            lastChange,
+            updatedById: state.me.email,
+            updatedByName: state.me.name,
+            updatedAtMs: nowMs,
+            updatedAt: serverTimestamp()
+          };
+
+          tx.set(slotRef, nextDoc);
+
+          // 감사 이력 원자적 기록
+          const logRef = doc(collection(db, 'logs'));
+          const actionType = !memberChanged ? 'lock_toggle' : (!prevMemberId ? 'assign' : (!targetMemberId ? 'clear' : 'change'));
+          const summary = !memberChanged
+            ? `${spec.dateStr} ${spec.label} 잠금 ${wantLock ? '설정' : '해제'}`
+            : `${spec.dateStr} ${spec.label}: ${prevMemberName || '빈칸'} → ${targetMemberName || '빈칸'}`;
+
+          tx.set(logRef, {
+            monthKey: getMonthKey(),
+            slotId,
+            changeId: memberChanged ? changeId : null,
+            dateStr: spec.dateStr,
+            dutyType: spec.dutyType,
+            slotIndex: spec.slotIndex,
+            actionType,
+            summary,
+            fromMemberName: prevMemberName,
+            toMemberName: targetMemberName,
+            reason,
+            actorId: state.me.email,
+            actorName: state.me.name,
+            createdAtMs: nowMs,
+            createdAt: serverTimestamp()
+          });
+        });
+
+        closeSlotModal();
+        showToast('저장되었습니다.', 'success');
+      } catch (err) {
+        const msg = formatFirebaseError(err, '근무 저장');
+        showToast(msg, 'error');
+        showGlobalError(msg);
+        if (err.code === 'CONFLICT') {
+          checkSlotModalConflictLive();
+        }
+      } finally {
+        saveBtn.textContent = '저장';
+        updateSlotModalDynamicState();
+      }
+    }
+
+    function closeSlotModal() {
+      $('slotModal').classList.add('hidden');
+      state.editModal = null;
+    }
+
+    // =========================================================================
+    // 보고 완료 처리 (단일 진실 공급원: slots/{slotId}.reportStatus 만 수정)
+    // =========================================================================
+    async function markSlotReported(slotId) {
+      if (state.isMonthLoading) return;
+      try {
+        await runTransaction(db, async (tx) => {
+          const slotRef = doc(db, 'slots', slotId);
+          const snap = await tx.get(slotRef);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          if (data.reportStatus !== 'unreported') return;
+          if (data.locked && !isAdmin()) {
+            throw Object.assign(new Error('LOCKED_FORBIDDEN'), { code: 'LOCKED_FORBIDDEN' });
+          }
+
+          const nowMs = Date.now();
+          tx.update(slotRef, {
+            reportStatus: 'reported',
+            reportedByName: state.me.name,
+            reportedAtMs: nowMs,
+            version: (data.version || 0) + 1,
+            updatedById: state.me.email,
+            updatedByName: state.me.name,
+            updatedAtMs: nowMs,
+            updatedAt: serverTimestamp()
+          });
+
+          const logRef = doc(collection(db, 'logs'));
+          tx.set(logRef, {
+            monthKey: getMonthKey(),
+            slotId,
+            changeId: null,
+            dateStr: data.dateStr,
+            dutyType: data.dutyType,
+            slotIndex: data.slotIndex,
+            actionType: 'report',
+            summary: `${data.dateStr} ${DUTY_META[data.dutyType]?.shortLabel || ''} 선생님 보고 완료 처리`,
+            actorId: state.me.email,
+            actorName: state.me.name,
+            createdAtMs: nowMs,
+            createdAt: serverTimestamp()
+          });
+        });
+
+        showToast('보고 완료로 저장되었습니다.', 'success');
+        if (state.editModal?.slotId === slotId) closeSlotModal();
+      } catch (err) {
+        const msg = formatFirebaseError(err, '보고 완료 처리');
+        showToast(msg, 'error');
+        showGlobalError(msg);
+      }
+    }
+
+    async function markAllReportedAdmin() {
+      if (!isAdmin() || state.isMonthLoading) {
+        showToast('관리자만 실행할 수 있습니다.', 'error');
+        return;
+      }
+      const targets = getUnreportedSlots();
+      if (targets.length === 0) return;
+
+      openConfirmModal(
+        '모두 보고 완료 처리',
+        `현재 ${state.month}월 미보고 ${targets.length}건을 모두 보고 완료 상태로 변경할까요?`,
+        async () => {
+          try {
+            const batch = writeBatch(db);
+            const nowMs = Date.now();
+            for (const s of targets) {
+              batch.update(doc(db, 'slots', s.id), {
+                reportStatus: 'reported',
+                reportedByName: state.me.name,
+                reportedAtMs: nowMs,
+                version: (s.version || 0) + 1,
+                updatedById: state.me.email,
+                updatedByName: state.me.name,
+                updatedAtMs: nowMs,
+                updatedAt: serverTimestamp()
+              });
+            }
+            batch.set(doc(collection(db, 'logs')), {
+              monthKey: getMonthKey(),
+              slotId: null,
+              actionType: 'report',
+              summary: `${state.month}월 미보고 ${targets.length}건 일괄 보고 완료`,
+              actorId: state.me.email,
+              actorName: state.me.name,
+              createdAtMs: nowMs,
+              createdAt: serverTimestamp()
+            });
+            await batch.commit();
+            showToast('모두 보고 완료로 저장되었습니다.', 'success');
+          } catch (err) {
+            const msg = formatFirebaseError(err, '일괄 보고 완료');
+            showToast(msg, 'error');
+            showGlobalError(msg);
+          }
+        }
+      );
+    }
+
+    // =========================================================================
+    // 관리자 전용: 날짜 휴무 토글
+    // =========================================================================
+    async function toggleDateHolidayOverride(dateStr) {
+      if (!isAdmin() || state.isMonthLoading) return;
+      const nextIsOff = !isDateEffectivelyOff(dateStr);
+      const nowMs = Date.now();
+      try {
+        await setDoc(doc(db, 'dayOverrides', dateStr), {
+          monthKey: getMonthKey(),
+          dateStr,
+          isOff: nextIsOff,
+          updatedById: state.me.email,
+          updatedByName: state.me.name,
+          updatedAtMs: nowMs,
+          updatedAt: serverTimestamp()
+        });
+        await setDoc(doc(collection(db, 'logs')), {
+          monthKey: getMonthKey(),
+          dateStr,
+          actionType: 'holiday_toggle',
+          summary: `${dateStr} → ${nextIsOff ? '휴무일로 전환' : '정상근무일로 전환'}`,
+          actorId: state.me.email,
+          actorName: state.me.name,
+          createdAtMs: nowMs,
+          createdAt: serverTimestamp()
+        });
+        showToast(`${dateStr} ${nextIsOff ? '휴무' : '정상근무'} 설정이 저장되었습니다.`, 'success');
+      } catch (err) {
+        const msg = formatFirebaseError(err, '휴무 전환');
+        showToast(msg, 'error');
+        showGlobalError(msg);
+      }
+    }
+
+    // =========================================================================
+    // 관리자 전용: 공정 랜덤 배정 / 비우기 / 직전 상태 되돌리기(Undo)
+    // =========================================================================
+    function buildSnapshotPayload(actionLabel) {
+      const cleanSlots = {};
+      for (const [id, s] of Object.entries(state.slots)) {
+        const copy = { ...s };
+        delete copy.id;
+        delete copy.updatedAt;
+        cleanSlots[id] = copy;
+      }
+      return {
+        monthKey: getMonthKey(),
+        actionLabel,
+        slotsMap: cleanSlots,
+        createdById: state.me.email,
+        createdByName: state.me.name,
+        createdAtMs: Date.now(),
+        createdAt: serverTimestamp()
+      };
+    }
+
+    function runRandomAssignmentConfirm() {
+      if (!isAdmin() || state.isMonthLoading) return;
+      const target = $('randomTargetSelect').value;
+      const targetNames = { all: '전체(3종)', office: '사무실 근로장학', council: '사생회 근로', curfew: '귀사' };
+      const activeMembers = getMemberList({ includeInactive: false });
+      if (activeMembers.length === 0) {
+        showToast('활성 임원이 없습니다. [임원/규칙] 탭에서 임원을 먼저 등록해 주세요.', 'error');
+        return;
+      }
+
+      openConfirmModal(
+        '랜덤 자동 배정 실행',
+        `2027년 ${state.month}월 [${targetNames[target]}]의 잠기지 않은 칸을 새로 추첨합니다.\n잠긴 칸(🔒)은 유지되며, 실행 전 상태는 [되돌리기]로 복원할 수 있습니다.`,
+        () => executeRandomAssignment(target, targetNames[target])
+      );
+    }
+
+    async function executeRandomAssignment(target, targetLabel) {
+      const activeMembers = getMemberList({ includeInactive: false });
+      const targetTypes = target === 'all' ? ['office', 'council', 'curfew'] : [target];
+      const daysInMonth = getDaysInMonth(FIXED_YEAR, state.month);
+
+      // 현재 배정 카운트 초기화 (유지되는 칸: 잠긴 칸 + 이번 대상이 아닌 유형)
+      const counts = {};
+      const dayAssignments = {}; // dateStr -> { duty: Set<email>, curfew: Set<email>, all: Set<email> }
+      for (const m of activeMembers) {
+        counts[m.email] = { office: 0, council: 0, curfew: 0, total: 0 };
+      }
+
+      const registerExisting = (dateStr, dutyType, email) => {
+        if (!email) return;
+        if (!dayAssignments[dateStr]) dayAssignments[dateStr] = { duty: new Set(), curfew: new Set(), all: new Set() };
+        dayAssignments[dateStr].all.add(email);
+        if (dutyType === 'curfew') dayAssignments[dateStr].curfew.add(email);
+        else dayAssignments[dateStr].duty.add(email);
+        if (counts[email]) {
+          counts[email][dutyType] = (counts[email][dutyType] || 0) + 1;
+          counts[email].total += 1;
+        }
+      };
+
+      const plannedSlots = [];
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = formatDateStr(FIXED_YEAR, state.month, d);
+        for (const spec of getExpectedSlotsForDate(dateStr)) {
+          const slotId = makeSlotId(spec.dateStr, spec.dutyType, spec.slotIndex);
+          const existing = state.slots[slotId] || null;
+          const keep = existing?.locked || !targetTypes.includes(spec.dutyType);
+          if (keep && existing?.memberId) {
+            registerExisting(dateStr, spec.dutyType, existing.memberId);
+          } else if (!keep) {
+            plannedSlots.push({ spec, slotId, existing });
+          }
+        }
+      }
+
+      const canPick = (m, spec, strictLevel) => {
+        // strictLevel 0: 모든 조건 준수, 1: 연속근무 완화, 2: 동일일 중복 완화(단, 같은 유형 중복/성별/불가능유형은 끝까지 준수)
+        if (spec.dutyType === 'office' && m.canOffice === false) return false;
+        if (spec.dutyType === 'council' && m.canCouncil === false) return false;
+        if (spec.dutyType === 'curfew' && m.canCurfew === false) return false;
+        if (spec.requiredGender && m.gender !== spec.requiredGender) return false;
+
+        const dow = parseDateStr(spec.dateStr).getDay();
+        if (Array.isArray(m.unavailableDays) && m.unavailableDays[dow]) return false;
+
+        const curDay = dayAssignments[spec.dateStr];
+        if (curDay) {
+          // 같은 날 같은 근무 카테고리 중복 금지
+          if (spec.dutyType === 'curfew' && curDay.curfew.has(m.email)) return false;
+          if (spec.dutyType !== 'curfew' && curDay.duty.has(m.email)) return false;
+
+          if (strictLevel < 2 && state.rules.noSameDayDup) {
+            if (!state.rules.allowDutyAndCurfew && curDay.all.has(m.email)) return false;
+          }
+        }
+
+        if (strictLevel < 1 && state.rules.noConsecutive) {
+          const prevDay = dayAssignments[addDays(spec.dateStr, -1)];
+          const nextDay = dayAssignments[addDays(spec.dateStr, 1)];
+          if (prevDay?.all.has(m.email) || nextDay?.all.has(m.email)) return false;
+        }
+        return true;
+      };
+
+      const updates = [];
+      let unfilledCount = 0;
+
+      for (const item of plannedSlots) {
+        let candidates = [];
+        for (let level = 0; level <= 2; level++) {
+          candidates = activeMembers.filter((m) => canPick(m, item.spec, level));
+          if (candidates.length > 0) break;
+        }
+
+        let picked = null;
+        if (candidates.length > 0) {
+          if (state.rules.balanceCount) {
+            const minTypeCount = Math.min(...candidates.map((m) => counts[m.email][item.spec.dutyType]));
+            const tier1 = candidates.filter((m) => counts[m.email][item.spec.dutyType] === minTypeCount);
+            const minTotal = Math.min(...tier1.map((m) => counts[m.email].total));
+            const tier2 = tier1.filter((m) => counts[m.email].total === minTotal);
+            picked = tier2[Math.floor(Math.random() * tier2.length)];
+          } else {
+            picked = candidates[Math.floor(Math.random() * candidates.length)];
+          }
+        } else {
+          unfilledCount++;
+        }
+
+        if (picked) {
+          registerExisting(item.spec.dateStr, item.spec.dutyType, picked.email);
+        }
+        updates.push({ ...item, picked });
+      }
+
+      try {
+        const batch = writeBatch(db);
+        const nowMs = Date.now();
+        const monthKey = getMonthKey();
+
+        // 직전 상태 백업
+        batch.set(doc(db, 'snapshots', monthKey), buildSnapshotPayload(`랜덤배정(${targetLabel})`));
+
+        for (const u of updates) {
+          const prevVersion = u.existing?.version || 0;
+          batch.set(doc(db, 'slots', u.slotId), {
+            monthKey,
+            dateStr: u.spec.dateStr,
+            dutyType: u.spec.dutyType,
+            slotIndex: u.spec.slotIndex,
+            memberId: u.picked ? u.picked.email : null,
+            memberName: u.picked ? u.picked.name : null,
+            locked: false,
+            version: prevVersion + 1,
+            hadInitialAssignment: Boolean(u.picked),
+            lastAssignedMemberId: u.picked ? u.picked.email : null,
+            lastAssignedMemberName: u.picked ? u.picked.name : null,
+            reportStatus: 'none',
+            reportedByName: null,
+            reportedAtMs: null,
+            lastChange: null,
+            updatedById: state.me.email,
+            updatedByName: state.me.name,
+            updatedAtMs: nowMs,
+            updatedAt: serverTimestamp()
+          });
+        }
+
+        batch.set(doc(collection(db, 'logs')), {
+          monthKey,
+          actionType: 'batch_random',
+          summary: `${state.month}월 [${targetLabel}] 랜덤 자동 배정 (${updates.length - unfilledCount}칸 배정${unfilledCount ? `, ${unfilledCount}칸 조건미달 빈칸` : ''})`,
+          actorId: state.me.email,
+          actorName: state.me.name,
+          createdAtMs: nowMs,
+          createdAt: serverTimestamp()
+        });
+
+        await batch.commit();
+        showToast(
+          unfilledCount > 0
+            ? `저장되었습니다. (조건에 맞는 인원이 없어 ${unfilledCount}칸은 빈칸으로 남았습니다)`
+            : '랜덤 배정이 저장되었습니다.',
+          unfilledCount > 0 ? 'warn' : 'success'
+        );
+      } catch (err) {
+        const msg = formatFirebaseError(err, '랜덤 배정 저장');
+        showToast(msg, 'error');
+        showGlobalError(msg);
+      }
+    }
+
+    function clearSlotsConfirm(clearAll) {
+      if (!isAdmin() || state.isMonthLoading) return;
+      const targets = Object.values(state.slots).filter((s) => clearAll || !s.locked);
+      if (targets.length === 0) {
+        showToast('비울 수 있는 근무 칸이 없습니다.', 'info');
+        return;
+      }
+      const label = clearAll ? '전체 비우기' : '미고정 비우기';
+      openConfirmModal(
+        `${state.month}월 ${label}`,
+        `2027년 ${state.month}월의 ${clearAll ? '잠긴 칸을 포함한 모든' : '잠기지 않은'} 근무 칸 ${targets.length}개를 비우시겠습니까?\n실행 전 상태는 [되돌리기]로 복원할 수 있습니다.`,
+        async () => {
+          try {
+            const batch = writeBatch(db);
+            const nowMs = Date.now();
+            const monthKey = getMonthKey();
+            batch.set(doc(db, 'snapshots', monthKey), buildSnapshotPayload(label));
+
+            for (const s of targets) {
+              batch.delete(doc(db, 'slots', s.id));
+            }
+            batch.set(doc(collection(db, 'logs')), {
+              monthKey,
+              actionType: 'batch_clear',
+              summary: `${state.month}월 ${label} 실행 (${targets.length}칸 초기화)`,
+              actorId: state.me.email,
+              actorName: state.me.name,
+              createdAtMs: nowMs,
+              createdAt: serverTimestamp()
+            });
+
+            await batch.commit();
+            showToast(`${label}가 저장되었습니다.`, 'success');
+          } catch (err) {
+            const msg = formatFirebaseError(err, label);
+            showToast(msg, 'error');
+            showGlobalError(msg);
+          }
+        }
+      );
+    }
+
+    function undoBatchConfirm() {
+      if (!isAdmin() || !state.undoSnapshot || state.isMonthLoading) return;
+      const snap = state.undoSnapshot;
+      openConfirmModal(
+        '직전 상태로 되돌리기',
+        `[${snap.actionLabel || '직전 작업'}] 실행 전의 2027년 ${state.month}월 근무표로 되돌리시겠습니까?`,
+        async () => {
+          try {
+            const batch = writeBatch(db);
+            const nowMs = Date.now();
+            const monthKey = getMonthKey();
+            const restoreMap = snap.slotsMap || {};
+
+            // 현재 존재하는 슬롯 중 스냅샷에 없는 것은 삭제
+            for (const curId of Object.keys(state.slots)) {
+              if (!restoreMap[curId]) {
+                batch.delete(doc(db, 'slots', curId));
+              }
+            }
+            // 스냅샷에 있던 슬롯들 복원
+            for (const [id, data] of Object.entries(restoreMap)) {
+              batch.set(doc(db, 'slots', id), {
+                ...data,
+                version: (state.slots[id]?.version || data.version || 0) + 1,
+                updatedById: state.me.email,
+                updatedByName: state.me.name,
+                updatedAtMs: nowMs,
+                updatedAt: serverTimestamp()
+              });
+            }
+            batch.delete(doc(db, 'snapshots', monthKey));
+            batch.set(doc(collection(db, 'logs')), {
+              monthKey,
+              actionType: 'undo',
+              summary: `${state.month}월 [${snap.actionLabel || '직전 작업'}] 실행 전 상태로 되돌림`,
+              actorId: state.me.email,
+              actorName: state.me.name,
+              createdAtMs: nowMs,
+              createdAt: serverTimestamp()
+            });
+
+            await batch.commit();
+            showToast('직전 상태로 복원되었습니다.', 'success');
+          } catch (err) {
+            const msg = formatFirebaseError(err, '되돌리기');
+            showToast(msg, 'error');
+            showGlobalError(msg);
+          }
+        }
+      );
+    }
+
+    // =========================================================================
+    // 우측 사이드바 (알림/이력 | 근무 집계 | 임원/규칙)
+    // =========================================================================
+    function renderSidebar() {
+      const container = $('sidebarContent');
+      container.replaceChildren();
+      if (state.activeTab === 'logs') renderLogsTab(container);
+      else if (state.activeTab === 'stats') renderStatsTab(container);
+      else renderAdminTab(container);
+    }
+
+    function renderLogsTab(container) {
+      if (state.logs.length === 0) {
+        container.appendChild(h('p', { className: 'text-xs text-slate-400 text-center py-8', text: `${state.month}월 변경 이력이 아직 없습니다.` }));
+        return;
+      }
+
+      for (const log of state.logs.slice(0, 60)) {
+        const dt = log.createdAtMs ? new Date(log.createdAtMs) : null;
+        const timeStr = dt
+          ? `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
+          : '';
+
+        // 단일 진실 공급원(SSOT): 슬롯 문서의 현재 reportStatus를 직접 참조!
+        const liveSlot = log.slotId ? state.slots[log.slotId] : null;
+        const isLatestChangeForSlot = Boolean(log.changeId && liveSlot?.lastChange?.changeId === log.changeId);
+
+        let statusBadge = null;
+        let reportBtn = null;
+        if (log.changeId) {
+          if (isLatestChangeForSlot && liveSlot.reportStatus === 'unreported') {
+            statusBadge = h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold', text: '🚨 미보고' });
+            reportBtn = h('button', {
+              className: 'mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700',
+              text: '✅ 보고 완료 처리',
+              onClick: () => markSlotReported(log.slotId)
+            });
+          } else if (isLatestChangeForSlot && liveSlot.reportStatus === 'reported') {
+            statusBadge = h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold', text: '✅ 보고 완료' });
+          } else if (!isLatestChangeForSlot) {
+            statusBadge = h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold', text: '이후 변경됨' });
+          }
+        }
+
+        const card = h('div', { className: 'p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1' }, [
+          h('div', { className: 'flex items-center justify-between gap-2' }, [
+            h('span', { className: 'text-xs font-bold text-slate-800', text: log.actorName || log.actorId || '시스템' }),
+            h('div', { className: 'flex items-center gap-1.5' }, [
+              statusBadge,
+              h('span', { className: 'text-[10px] text-slate-400', text: timeStr })
+            ])
+          ]),
+          h('p', { className: 'text-xs text-slate-700 leading-snug', text: log.summary || '' }),
+          log.reason ? h('p', { className: 'text-[11px] text-slate-500', text: `사유: ${log.reason}` }) : null,
+          reportBtn
+        ]);
+        container.appendChild(card);
+      }
+    }
+
+    function calculateMonthStats() {
+      const statsMap = {};
+      for (const m of getMemberList({ includeInactive: true })) {
+        statsMap[m.email] = { member: m, office: 0, council: 0, curfew: 0, hours: 0, totalCount: 0 };
+      }
+
+      for (const s of Object.values(state.slots)) {
+        if (!s.memberId) continue;
+        if (!statsMap[s.memberId]) {
+          statsMap[s.memberId] = {
+            member: { email: s.memberId, name: s.memberName || s.memberId, role: '', active: false },
+            office: 0, council: 0, curfew: 0, hours: 0, totalCount: 0
+          };
+        }
+        const st = statsMap[s.memberId];
+        st[s.dutyType] = (st[s.dutyType] || 0) + 1;
+        st.totalCount += 1;
+        st.hours += DUTY_META[s.dutyType]?.hours || 0;
+      }
+
+      // 활성 임원은 0건이어도 표시, 비활성 임원은 해당 월 근무가 있을 때만 표시
+      return Object.values(statsMap).filter((st) => st.member.active !== false || st.totalCount > 0);
+    }
+
+    function renderStatsTab(container) {
+      const rows = calculateMonthStats();
+      const table = h('table', { className: 'w-full text-xs border-collapse' }, [
+        h('thead', {}, [
+          h('tr', { className: 'border-b border-slate-200 text-slate-500 text-left' }, [
+            h('th', { className: 'py-2 font-bold', text: '임원' }),
+            h('th', { className: 'py-2 text-center font-bold text-blue-700', text: '사무실' }),
+            h('th', { className: 'py-2 text-center font-bold text-purple-700', text: '사생회' }),
+            h('th', { className: 'py-2 text-center font-bold text-teal-700', text: '귀사' }),
+            h('th', { className: 'py-2 text-right font-bold text-slate-800', text: '시간' })
+          ])
+        ]),
+        h('tbody', { className: 'divide-y divide-slate-100' }, rows.map((r) =>
+          h('tr', { className: r.member.email === state.me?.email ? 'bg-amber-50/70 font-bold' : '' }, [
+            h('td', { className: 'py-2 pr-1' }, [
+              h('div', { className: 'font-bold text-slate-800', text: getMemberDisplayName(r.member.email, r.member.name) }),
+              h('div', { className: 'text-[10px] text-slate-400', text: r.member.role || '' })
+            ]),
+            h('td', { className: 'py-2 text-center', text: `${r.office}` }),
+            h('td', { className: 'py-2 text-center', text: `${r.council}` }),
+            h('td', { className: 'py-2 text-center', text: `${r.curfew}` }),
+            h('td', { className: 'py-2 text-right font-bold text-slate-900', text: `${r.hours}h` })
+          ])
+        ))
+      ]);
+      container.appendChild(h('p', { className: 'text-[11px] text-slate-500', text: '※ 사무실 5h / 사생회 4h / 귀사는 횟수만 집계' }));
+      container.appendChild(table);
+    }
+
+    function renderAdminTab(container) {
+      const admin = isAdmin();
+      if (!admin) {
+        container.appendChild(h('div', {
+          className: 'p-3 rounded-xl bg-slate-100 text-xs text-slate-600 font-semibold',
+          text: '🔒 임원 등록/비활성화 및 근무 규칙 변경은 관리자만 가능합니다. (조회 전용)'
+        }));
+      }
+
+      // 1) 근무 유형별 운영 요일 & 인원
+      const dutySec = h('div', { className: 'space-y-2.5 pb-3 border-b border-slate-200' }, [
+        h('h3', { className: 'text-xs font-extrabold text-slate-900', text: '1. 근무 유형별 운영 요일 / 일일 인원' })
+      ]);
+
+      for (const dutyKey of ['office', 'council', 'curfew']) {
+        const cfg = state.dutyConfig[dutyKey];
+        const meta = DUTY_META[dutyKey];
+        const dayBtns = WEEKDAY_LABELS.map((lbl, idx) =>
+          h('button', {
+            type: 'button',
+            disabled: !admin,
+            className: `w-7 h-7 rounded-lg text-[11px] font-bold border ${cfg.days[idx] ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-400 border-slate-200'} disabled:opacity-60`,
+            text: lbl,
+            onClick: () => {
+              const next = structuredClone(state.dutyConfig);
+              next[dutyKey].days[idx] = !next[dutyKey].days[idx];
+              saveAppConfig({ dutyConfig: next });
+            }
+          })
+        );
+
+        const countSelect = h('select', {
+          disabled: !admin,
+          className: 'border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold bg-white disabled:opacity-60',
+          onChange: (e) => {
+            const next = structuredClone(state.dutyConfig);
+            next[dutyKey].count = Number(e.target.value);
+            saveAppConfig({ dutyConfig: next });
+          }
+        }, [
+          h('option', { value: '1', text: '1명', selected: Number(cfg.count) === 1 }),
+          h('option', { value: '2', text: '2명', selected: Number(cfg.count) === 2 })
+        ]);
+
+        dutySec.appendChild(h('div', { className: 'p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2' }, [
+          h('div', { className: 'flex items-center justify-between' }, [
+            h('span', { className: 'text-xs font-bold text-slate-800', text: `${meta.label} (${meta.timeText})` }),
+            countSelect
+          ]),
+          h('div', { className: 'flex items-center gap-1' }, dayBtns),
+          dutyKey === 'curfew' ? h('p', { className: 'text-[10px] text-teal-700', text: '※ 일요일 귀사는 항상 남1 + 여1 (2명) 고정 적용' }) : null
+        ]));
+      }
+      container.appendChild(dutySec);
+
+      // 2) 공휴일 / 랜덤 배정 규칙
+      const ruleItems = [
+        ['autoHolidayOff', '2027년 공휴일·개교기념일 자동 휴무'],
+        ['keepCurfewOnHoliday', '공휴일에도 귀사 근무는 유지'],
+        ['noSameDayDup', '같은 날짜 중복 배정 금지'],
+        ['allowDutyAndCurfew', '근로(사무실/사생회) + 귀사 같은 날 허용'],
+        ['noConsecutive', '전일·익일 연속 근무 방지'],
+        ['balanceCount', '임원별 근무 횟수 균등 배분 우선']
+      ];
+
+      const rulesSec = h('div', { className: 'space-y-2 pb-3 border-b border-slate-200' }, [
+        h('h3', { className: 'text-xs font-extrabold text-slate-900', text: '2. 공휴일 및 자동 배정 규칙' }),
+        ...ruleItems.map(([key, label]) =>
+          h('label', { className: 'flex items-center justify-between gap-2 text-xs text-slate-700' }, [
+            h('span', { text: label }),
+            h('input', {
+              type: 'checkbox',
+              checked: Boolean(state.rules[key]),
+              disabled: !admin,
+              className: 'w-4 h-4 accent-blue-600',
+              onChange: (e) => {
+                const next = { ...state.rules, [key]: e.target.checked };
+                saveAppConfig({ rules: next });
+              }
+            })
+          ])
+        )
+      ]);
+      container.appendChild(rulesSec);
+
+      // 3) 임원 추가 폼 (관리자 전용)
+      if (admin) {
+        const emailInput = h('input', { type: 'email', placeholder: 'Google 이메일 (필수)', className: 'w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs' });
+        const nameInput = h('input', { type: 'text', placeholder: '실명 (예: 홍길동)', className: 'w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs' });
+        const roleInput = h('input', { type: 'text', placeholder: '직책 (예: 1동장)', className: 'w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs' });
+        const genderSelect = h('select', { className: 'border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white' }, [
+          h('option', { value: 'M', text: '남' }),
+          h('option', { value: 'F', text: '여' })
+        ]);
+        const adminCheck = h('input', { type: 'checkbox', className: 'accent-blue-600' });
+
+        const addForm = h('form', {
+          className: 'p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2',
+          onSubmit: async (e) => {
+            e.preventDefault();
+            const email = normalizeEmail(emailInput.value);
+            const name = nameInput.value.trim();
+            const role = roleInput.value.trim();
+            if (!email || !email.includes('@') || !name) {
+              showToast('올바른 Google 이메일과 이름을 입력해 주세요.', 'error');
+              return;
+            }
+            await upsertMember({
+              email,
+              name,
+              role,
+              gender: genderSelect.value,
+              isAdmin: adminCheck.checked,
+              active: true,
+              canOffice: true,
+              canCouncil: true,
+              canCurfew: true,
+              unavailableDays: [false, false, false, false, false, false, false],
+              order: Object.keys(state.members).length + 1
+            });
+            emailInput.value = '';
+            nameInput.value = '';
+            roleInput.value = '';
+            adminCheck.checked = false;
+          }
+        }, [
+          h('p', { className: 'text-xs font-extrabold text-blue-950', text: '+ 임원 추가 (허용 목록 등록)' }),
+          emailInput,
+          h('div', { className: 'grid grid-cols-2 gap-1.5' }, [nameInput, roleInput]),
+          h('div', { className: 'flex items-center justify-between gap-2' }, [
+            genderSelect,
+            h('label', { className: 'flex items-center gap-1.5 text-xs font-semibold text-slate-700' }, [adminCheck, '관리자 권한']),
+            h('button', { type: 'submit', className: 'px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700', text: '등록' })
+          ])
+        ]);
+        container.appendChild(addForm);
+      }
+
+      // 4) 임원 목록
+      const membersSec = h('div', { className: 'space-y-2' }, [
+        h('h3', { className: 'text-xs font-extrabold text-slate-900', text: `3. 등록 임원 목록 (${getMemberList({ includeInactive: false }).length}명 활성)` })
+      ]);
+
+      for (const m of getMemberList({ includeInactive: true })) {
+        const inactive = m.active === false;
+        const isSelf = m.email === state.me?.email;
+        const unavail = Array.isArray(m.unavailableDays) ? m.unavailableDays : [false, false, false, false, false, false, false];
+
+        const card = h('div', {
+          className: `p-2.5 rounded-xl border space-y-2 ${inactive ? 'bg-slate-100 border-slate-200 opacity-70' : 'bg-white border-slate-200'}`
+        }, [
+          h('div', { className: 'flex items-center justify-between gap-2' }, [
+            h('div', { className: 'min-w-0' }, [
+              h('div', { className: 'flex items-center gap-1.5 flex-wrap' }, [
+                h('span', { className: 'text-xs font-bold text-slate-900', text: m.name }),
+                h('span', { className: 'text-[10px] text-slate-500', text: m.role || '' }),
+                m.isAdmin ? h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold', text: '관리자' }) : null,
+                inactive ? h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-slate-300 text-slate-700 font-bold', text: '비활성' }) : null
+              ]),
+              h('div', { className: 'text-[10px] text-slate-400 truncate', text: m.email })
+            ]),
+            h('div', { className: 'flex items-center gap-1 shrink-0' }, [
+              h('button', {
+                type: 'button',
+                disabled: !admin,
+                className: `px-2 py-1 rounded-lg text-[10px] font-bold ${m.gender === 'M' ? 'bg-sky-100 text-sky-800' : 'bg-pink-100 text-pink-800'} disabled:opacity-60`,
+                text: m.gender === 'M' ? '남' : '여',
+                onClick: () => upsertMember({ ...m, gender: m.gender === 'M' ? 'F' : 'M' })
+              }),
+              admin && !isSelf
+                ? h('button', {
+                    type: 'button',
+                    className: `px-2 py-1 rounded-lg text-[10px] font-bold ${inactive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`,
+                    text: inactive ? '복구' : '비활성화',
+                    onClick: () => {
+                      openConfirmModal(
+                        inactive ? '임원 복구' : '임원 비활성화',
+                        inactive
+                          ? `${m.name}님을 다시 활성 임원으로 복구할까요?`
+                          : `${m.name}님을 비활성화할까요?\n과거 근무 기록과 이름은 그대로 유지되며, 로그인 및 신규 배정에서만 제외됩니다.`,
+                        () => upsertMember({ ...m, active: inactive })
+                      );
+                    }
+                  })
+                : null
+            ])
+          ]),
+
+          // 가능 근무 유형 체크
+          !inactive
+            ? h('div', { className: 'flex items-center gap-3 text-[11px] text-slate-700' }, [
+                ...[['canOffice', '사무실'], ['canCouncil', '사생회'], ['canCurfew', '귀사']].map(([field, lbl]) =>
+                  h('label', { className: 'flex items-center gap-1' }, [
+                    h('input', {
+                      type: 'checkbox',
+                      checked: m[field] !== false,
+                      disabled: !admin,
+                      className: 'accent-slate-900',
+                      onChange: (e) => upsertMember({ ...m, [field]: e.target.checked })
+                    }),
+                    lbl
+                  ])
+                )
+              ])
+            : null,
+
+          // 불가 요일 버튼
+          !inactive
+            ? h('div', { className: 'flex items-center gap-1' }, [
+                h('span', { className: 'text-[10px] text-slate-500 mr-1', text: '불가:' }),
+                ...WEEKDAY_LABELS.map((lbl, idx) =>
+                  h('button', {
+                    type: 'button',
+                    disabled: !admin,
+                    className: `w-6 h-6 rounded text-[10px] font-bold border ${unavail[idx] ? 'bg-rose-500 text-white border-rose-500' : 'bg-white text-slate-500 border-slate-200'} disabled:opacity-60`,
+                    text: lbl,
+                    onClick: () => {
+                      const nextDays = [...unavail];
+                      nextDays[idx] = !nextDays[idx];
+                      upsertMember({ ...m, unavailableDays: nextDays });
+                    }
+                  })
+                )
+              ])
+            : null
+        ]);
+        membersSec.appendChild(card);
+      }
+
+      container.appendChild(membersSec);
+    }
+
+    async function saveAppConfig(partial) {
+      if (!isAdmin()) {
+        showToast('관리자만 규칙을 변경할 수 있습니다.', 'error');
+        return;
+      }
+      try {
+        await setDoc(doc(db, 'config', 'app'), {
+          dutyConfig: partial.dutyConfig || state.dutyConfig,
+          rules: partial.rules || state.rules,
+          updatedById: state.me.email,
+          updatedByName: state.me.name,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        showToast('설정이 저장되었습니다.', 'success');
+      } catch (err) {
+        const msg = formatFirebaseError(err, '설정 저장');
+        showToast(msg, 'error');
+        showGlobalError(msg);
+      }
+    }
+
+    async function upsertMember(memberObj) {
+      if (!isAdmin()) {
+        showToast('관리자만 임원 정보를 수정할 수 있습니다.', 'error');
+        return;
+      }
+      const email = normalizeEmail(memberObj.email);
+      const payload = { ...memberObj, email, updatedAt: serverTimestamp() };
+      try {
+        await setDoc(doc(db, 'members', email), payload, { merge: true });
+        showToast('임원 정보가 저장되었습니다.', 'success');
+      } catch (err) {
+        const msg = formatFirebaseError(err, '임원 정보 저장');
+        showToast(msg, 'error');
+        showGlobalError(msg);
+      }
+    }
+
+    // =========================================================================
+    // .ics 캘린더 내보내기 (RFC 5545: VTIMEZONE, DTSTAMP, 24:00->익일00:00, 귀사 알림 교정)
+    // =========================================================================
+    function escapeIcsText(str) {
+      return String(str || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,')
+        .replace(/\r?\n/g, '\\n');
+    }
+
+    function formatUtcStamp(date = new Date()) {
+      const p = (n) => String(n).padStart(2, '0');
+      return `${date.getUTCFullYear()}${p(date.getUTCMonth() + 1)}${p(date.getUTCDate())}T${p(date.getUTCHours())}${p(date.getUTCMinutes())}${p(date.getUTCSeconds())}Z`;
+    }
+
+    function exportMyIcs() {
+      if (!state.me) return;
+      const mySlots = Object.values(state.slots)
+        .filter((s) => s.memberId === state.me.email)
+        .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+
+      if (mySlots.length === 0) {
+        showToast(`${state.month}월에 배정된 내 근무가 없습니다.`, 'info');
+        return;
+      }
+
+      const dtstamp = formatUtcStamp(new Date());
+      const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Dorm42//ShiftScheduler//KO',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'X-WR-CALNAME:42대 사생회 내 근무',
+        'X-WR-TIMEZONE:Asia/Seoul',
+        'BEGIN:VTIMEZONE',
+        'TZID:Asia/Seoul',
+        'X-LIC-LOCATION:Asia/Seoul',
+        'BEGIN:STANDARD',
+        'TZOFFSETFROM:+0900',
+        'TZOFFSETTO:+0900',
+        'TZNAME:KST',
+        'DTSTART:19700101T000000',
+        'END:STANDARD',
+        'END:VTIMEZONE'
+      ];
+
+      for (const s of mySlots) {
+        const ymd = s.dateStr.replace(/-/g, '');
+        const nextYmd = addDays(s.dateStr, 1).replace(/-/g, '');
+        const uid = `dorm42-${s.id.replace(/[^a-zA-Z0-9_-]/g, '-')}@dorm42.local`;
+
+        let dtStart = '';
+        let dtEnd = '';
+        let summary = '';
+        let desc = '';
+        let alarms = [];
+
+        if (s.dutyType === 'office') {
+          dtStart = `${ymd}T190000`;
+          dtEnd = `${nextYmd}T000000`; // 24:00 -> 익일 00:00 (RFC 5545 준수)
+          summary = '[사생회] 사무실 근로장학 (19:00~24:00)';
+          desc = `${s.dateStr} 사무실 근로장학 (19:00~24:00, 5시간)`;
+          alarms = [
+            { trigger: '-PT1H', msg: '1시간 뒤 19:00 사무실 근로장학 시작입니다.' },
+            { trigger: '-PT10H', msg: '오늘 19:00~24:00 사무실 근로장학 예정입니다.' }
+          ];
+        } else if (s.dutyType === 'council') {
+          dtStart = `${ymd}T190000`;
+          dtEnd = `${ymd}T230000`;
+          summary = '[사생회] 사생회 근로 (19:00~23:00)';
+          desc = `${s.dateStr} 사생회 근로 (19:00~23:00, 4시간)`;
+          alarms = [
+            { trigger: '-PT1H', msg: '1시간 뒤 19:00 사생회 근로 시작입니다.' },
+            { trigger: '-PT10H', msg: '오늘 19:00~23:00 사생회 근로 예정입니다.' }
+          ];
+        } else {
+          // 귀사: 실제 시작은 익일 00:20 ~ 00:40
+          dtStart = `${nextYmd}T002000`;
+          dtEnd = `${nextYmd}T004000`;
+          summary = '[사생회] 귀사 근무 (24:20~24:40)';
+          desc = `${s.dateStr} 밤 24:20~24:40 (익일 00:20~00:40) 귀사 근무`;
+          alarms = [
+            { trigger: '-PT20M', msg: '20분 뒤 24:20(익일 00:20) 귀사 근무 시작입니다!' },
+            { trigger: '-PT1H20M', msg: '오늘 밤 24:20(익일 00:20) 귀사 근무 예정입니다. (23:00 알림)' },
+            { trigger: '-PT5H20M', msg: '오늘 밤 24:20(익일 00:20) 귀사 근무가 있습니다. (19:00 리마인더)' }
+          ];
+        }
+
+        lines.push(
+          'BEGIN:VEVENT',
+          `UID:${uid}`,
+          `DTSTAMP:${dtstamp}`,
+          `DTSTART;TZID=Asia/Seoul:${dtStart}`,
+          `DTEND;TZID=Asia/Seoul:${dtEnd}`,
+          `SUMMARY:${escapeIcsText(summary)}`,
+          `DESCRIPTION:${escapeIcsText(desc)}`
+        );
+
+        for (const al of alarms) {
+          lines.push(
+            'BEGIN:VALARM',
+            'ACTION:DISPLAY',
+            `TRIGGER:${al.trigger}`,
+            `DESCRIPTION:${escapeIcsText(al.msg)}`,
+            'END:VALARM'
+          );
+        }
+        lines.push('END:VEVENT');
+      }
+
+      lines.push('END:VCALENDAR');
+      const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = h('a', { href: url, download: `42대_내근무_${getMonthKey()}.ics` });
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`${state.month}월 내 근무 .ics 파일이 다운로드되었습니다.`, 'success');
+    }
+
+    // =========================================================================
+    // 엑셀(.xlsx) 내보내기
+    // =========================================================================
+    function exportExcel() {
+      const wb = XLSX.utils.book_new();
+      const daysInMonth = getDaysInMonth(FIXED_YEAR, state.month);
+
+      const sheetRows = [
+        [`42대 사생회 2027년 ${state.month}월 근무표`],
+        ['날짜', '요일', '공휴일/비고', '사무실(19~24)', '사생회(19~23)', '귀사(24:20~40)', '미보고 여부']
+      ];
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = formatDateStr(FIXED_YEAR, state.month, d);
+        const dow = WEEKDAY_LABELS[parseDateStr(dateStr).getDay()];
+        const note = HOLIDAYS_2027[dateStr] || (isDateEffectivelyOff(dateStr) ? '휴무' : '');
+
+        const getNames = (dutyType) => {
+          const specs = getExpectedSlotsForDate(dateStr).filter((sp) => sp.dutyType === dutyType);
+          return specs.map((sp) => {
+            const s = state.slots[makeSlotId(dateStr, dutyType, sp.slotIndex)];
+            const nm = s?.memberId ? getMemberDisplayName(s.memberId, s.memberName) : '-';
+            return sp.requiredGender ? `${sp.requiredGender === 'M' ? '남' : '여'}:${nm}` : nm;
+          }).join(', ');
+        };
+
+        const hasUnrep = Object.values(state.slots).some((s) => s.dateStr === dateStr && s.reportStatus === 'unreported');
+        sheetRows.push([dateStr, dow, note, getNames('office'), getNames('council'), getNames('curfew'), hasUnrep ? '미보고' : '']);
+      }
+
+      const ws1 = XLSX.utils.aoa_to_sheet(sheetRows);
+      XLSX.utils.book_append_sheet(wb, ws1, `${state.month}월 근무표`);
+
+      const statsRows = [
+        ['이름', '직책', '상태', '사무실(5h)', '사생회(4h)', '귀사(회)', '총 근로시간(h)']
+      ];
+      for (const r of calculateMonthStats()) {
+        statsRows.push([r.member.name, r.member.role || '', r.member.active === false ? '비활성' : '활성', r.office, r.council, r.curfew, r.hours]);
+      }
+      const ws2 = XLSX.utils.aoa_to_sheet(statsRows);
+      XLSX.utils.book_append_sheet(wb, ws2, '근무 집계');
+
+      XLSX.writeFile(wb, `42대_근무표_${getMonthKey()}.xlsx`);
+      showToast('엑셀 파일이 다운로드되었습니다.', 'success');
+    }
+
+    // =========================================================================
+    // 카카오톡 공지 생성
+    // =========================================================================
+    function openKakaoModal() {
+      const daysInMonth = getDaysInMonth(FIXED_YEAR, state.month);
+      const lines = [
+        `📢 [42대 사생회 2027년 ${state.month}월 근무표 안내]`,
+        `• 사무실 근로장학: 19:00~24:00 (5h)`,
+        `• 사생회 근로: 19:00~23:00 (4h)`,
+        `• 귀사: 24:20~24:40 (일요일 남1+여1)`,
+        ''
+      ];
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = formatDateStr(FIXED_YEAR, state.month, d);
+        const dow = WEEKDAY_LABELS[parseDateStr(dateStr).getDay()];
+        const specs = getExpectedSlotsForDate(dateStr);
+        if (specs.length === 0) continue;
+
+        const parts = specs.map((sp) => {
+          const s = state.slots[makeSlotId(dateStr, sp.dutyType, sp.slotIndex)];
+          const nm = s?.memberId ? getMemberDisplayName(s.memberId, s.memberName) : '미배정';
+          return `${sp.label}:${nm}`;
+        });
+        lines.push(`${state.month}/${d}(${dow}) ${parts.join(' / ')}`);
+      }
+
+      const unrep = getUnreportedSlots().length;
+      if (unrep > 0) {
+        lines.push('', `🚨 현재 선생님 미보고 건 ${unrep}건이 있습니다. 확인 부탁드립니다.`);
+      }
+      lines.push('', `🔗 실시간 근무표: ${window.location.href}`);
+      $('kakaoTextarea').value = lines.join('\n');
+      $('kakaoModal').classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // 공통 확인 모달
+    // =========================================================================
+    function openConfirmModal(title, body, onConfirm) {
+      $('confirmModalTitle').textContent = title;
+      $('confirmModalBody').textContent = body;
+      state.confirmHandler = onConfirm;
+      $('confirmModal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      $('confirmModal').classList.add('hidden');
+      state.confirmHandler = null;
+    }
+
+    // =========================================================================
+    // 정적 이벤트 바인딩
+    // =========================================================================
+    function bindStaticEvents() {
+      $('btnDismissGlobalError').onclick = clearGlobalError;
+      $('btnLogout').onclick = () => signOut(auth);
+
+      $('btnPrevMonth').onclick = () => {
+        if (state.month > 1) subscribeMonthData(FIXED_YEAR, state.month - 1);
+      };
+      $('btnNextMonth').onclick = () => {
+        if (state.month < 12) subscribeMonthData(FIXED_YEAR, state.month + 1);
+      };
+      $('monthSelect').onchange = (e) => {
+        const m = Number(e.target.value);
+        if (m >= 1 && m <= 12) subscribeMonthData(FIXED_YEAR, m);
+      };
+
+      document.querySelectorAll('.filter-btn').forEach((btn) => {
+        btn.onclick = () => {
+          state.filterMode = btn.dataset.filter;
+          state.filterMemberId = '';
+          $('filterMemberSelect').value = '';
+          updateFilterButtonsUI();
+          renderCalendar();
+        };
+      });
+
+      $('filterMemberSelect').onchange = (e) => {
+        if (e.target.value) {
+          state.filterMode = 'member';
+          state.filterMemberId = e.target.value;
+        } else {
+          state.filterMode = 'all';
+          state.filterMemberId = '';
+        }
+        updateFilterButtonsUI();
+        renderCalendar();
+      };
+
+      $('btnFilterUnreportedQuick').onclick = () => {
+        state.filterMode = 'unreported';
+        state.filterMemberId = '';
+        $('filterMemberSelect').value = '';
+        updateFilterButtonsUI();
+        renderCalendar();
+      };
+      $('btnMarkAllReported').onclick = markAllReportedAdmin;
+
+      $('btnRandomAssign').onclick = runRandomAssignmentConfirm;
+      $('btnClearUnlocked').onclick = () => clearSlotsConfirm(false);
+      $('btnClearAll').onclick = () => clearSlotsConfirm(true);
+      $('btnUndoBatch').onclick = undoBatchConfirm;
+
+      $('btnExportIcs').onclick = exportMyIcs;
+      $('btnExportExcel').onclick = exportExcel;
+      $('btnOpenKakao').onclick = openKakaoModal;
+      $('btnCloseKakaoModal').onclick = () => $('kakaoModal').classList.add('hidden');
+      $('btnCopyKakao').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText($('kakaoTextarea').value);
+          showToast('카카오톡 공지가 복사되었습니다.', 'success');
+        } catch {
+          showToast('복사에 실패했습니다. 직접 선택해 복사해 주세요.', 'error');
+        }
+      };
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.onclick = () => {
+          state.activeTab = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach((b) => {
+            const active = b.dataset.tab === state.activeTab;
+            b.className = active
+              ? 'tab-btn py-3 border-b-2 border-slate-900 text-slate-900 bg-white'
+              : 'tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800';
+          });
+          renderSidebar();
+        };
+      });
+
+      // 슬롯 모달 이벤트
+      $('btnCloseSlotModal').onclick = closeSlotModal;
+      $('btnCancelSlotModal').onclick = closeSlotModal;
+      $('slotMemberSelect').onchange = updateSlotModalDynamicState;
+      document.querySelectorAll('input[name="teacherReported"]').forEach((r) => {
+        r.onchange = updateSlotModalDynamicState;
+      });
+      $('btnSaveSlotModal').onclick = saveSlotModal;
+      $('btnMarkSingleReported').onclick = () => {
+        if (state.editModal) markSlotReported(state.editModal.slotId);
+      };
+      $('btnReloadSlotModal').onclick = () => {
+        if (state.editModal) openSlotModal(state.editModal.spec);
+      };
+
+      // 확인 모달 이벤트
+      $('btnConfirmCancel').onclick = closeConfirmModal;
+      $('btnConfirmOk').onclick = async () => {
+        const fn = state.confirmHandler;
+        closeConfirmModal();
+        if (fn) await fn();
+      };
+    }
+
+    function updateFilterButtonsUI() {
+      document.querySelectorAll('.filter-btn').forEach((b) => {
+        const active = b.dataset.filter === state.filterMode;
+        b.className = active
+          ? 'filter-btn px-3 py-1.5 rounded-lg font-semibold bg-slate-900 text-white'
+          : 'filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100';
+      });
+    }
+
+    boot();
+  </script>
+</body>
+</html>
