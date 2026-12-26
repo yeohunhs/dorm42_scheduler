@@ -466,7 +466,7 @@
       authUser: null,
       me: null,
       year: FIXED_YEAR,
-      month: 3,
+      month: new Date().getFullYear() === 2027 ? new Date().getMonth() + 1 : 1,
       isMonthLoading: false,
       members: {}, // { [email]: MemberDoc }
       dutyConfig: structuredClone(DEFAULT_DUTY_CONFIG),
@@ -872,6 +872,7 @@
     }
 
     function cleanupMonthListeners() {
+      s2Unsubs.forEach((u) => u()); s2Unsubs = [];
       state.unsubsMonth.forEach((u) => { try { u(); } catch {} });
       state.unsubsMonth = [];
     }
@@ -949,6 +950,7 @@
       setMonthLoading(true);
       updateMonthNavUI();
 
+      subscribeStage2();
       const monthKey = getMonthKey(FIXED_YEAR, month);
       const ready = { slots: false, overrides: false, logs: false, snap: !isAdmin() };
 
@@ -1107,11 +1109,172 @@
     // =========================================================================
     // 전체 렌더링
     // =========================================================================
+    // ================= 2단계: 모바일 목록 · 교환 · 불가일 · 월 게시 =================
+    let s2Unsubs = [], showCal = false;
+    const s2 = { meta: {}, unavail: {}, swaps: [] };
+    const isPublished = () => s2.meta.status === 'published';
+    const isAway = (email, d) => Boolean(s2.unavail[email]?.includes(d));
+    const todayStr = () => { const n = new Date(); return formatDateStr(n.getFullYear(), n.getMonth() + 1, n.getDate()); };
+    const nameOf = (e) => state.members[e]?.name || e || '빈칸';
+    const slotText = (s) => `${s.dateStr.slice(5)} ${DUTY_META[s.dutyType].shortLabel}`;
+    const btn = (text, onClick, cls = 'bg-white border-slate-300') => h('button', { type: 'button', className: `px-3 py-2 rounded-xl border text-xs font-bold ${cls}`, text, onClick });
+    const fail = (e) => showToast(e.code ? formatFirebaseError(e, '작업') : e.message, 'error');
+
+    function subscribeStage2() {
+      s2Unsubs.forEach((u) => u()); s2.meta = {}; s2.unavail = {}; s2.swaps = [];
+      const mk = getMonthKey();
+      s2Unsubs = [
+        onSnapshot(doc(db, 'monthMeta', mk), (d) => { s2.meta = d.data() || {}; renderAll(); }, fail),
+        onSnapshot(query(collection(db, 'unavail'), where('monthKey', '==', mk)), (q) => { s2.unavail = {}; q.forEach((d) => { s2.unavail[d.data().email] = d.data().dates; }); renderAll(); }, fail),
+        onSnapshot(query(collection(db, 'swaps'), where('monthKey', '==', mk)), (q) => { s2.swaps = q.docs.map((d) => ({ id: d.id, ...d.data() })); renderAll(); }, fail)
+      ];
+    }
+
+    function dialog(title, nodes, okText, onOk) {
+      const wrap = h('div', { className: 'fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4' });
+      const ok = btn(okText, async () => { ok.disabled = true; try { await onOk(); wrap.remove(); } catch (e) { fail(e); ok.disabled = false; } }, 'bg-blue-600 text-white border-blue-600');
+      wrap.appendChild(h('div', { className: 'bg-white rounded-2xl p-4 w-full max-w-sm max-h-[85vh] overflow-y-auto space-y-3' }, [h('h3', { className: 'font-bold', text: title }), ...nodes, h('div', { className: 'flex justify-end gap-2' }, [btn('닫기', () => wrap.remove()), ok])]));
+      document.body.appendChild(wrap);
+    }
+    const select = (opts) => h('select', { className: 'w-full border border-slate-300 rounded-xl p-2 text-sm' }, opts.map(([v, t]) => h('option', { value: v, text: t })));
+
+    function openSwapDialog() {
+      if (!isPublished()) return showToast('월이 게시된 뒤에 요청할 수 있습니다.', 'warn');
+      const open = Object.values(state.slots).filter((s) => s.memberId && s.dateStr >= todayStr() && !s.locked).sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+      const mine = open.filter((s) => s.memberId === state.me.email);
+      if (!mine.length) return showToast('이 달에 교환할 수 있는 내 근무가 없습니다.', 'info');
+      const from = select(mine.map((s) => [s.id, slotText(s)]));
+      const to = select([
+        ...Object.values(state.members).filter((m) => m.active !== false && m.email !== state.me.email).map((m) => [`m:${m.email}`, `대타: ${m.name}`]),
+        ...open.filter((s) => s.memberId !== state.me.email).map((s) => [`s:${s.id}`, `맞교환: ${nameOf(s.memberId)} ${slotText(s)}`])
+      ]);
+      dialog('대타·맞교환 요청', [from, to], '요청 보내기', async () => {
+        if (s2.swaps.some((w) => w.status === 'pending' && w.fromSlotId === from.value)) throw new Error('이미 대기 중인 요청이 있습니다.');
+        const kind = to.value[0], val = to.value.slice(2);
+        await setDoc(doc(collection(db, 'swaps')), {
+          monthKey: getMonthKey(), fromSlotId: from.value, fromMemberId: state.me.email,
+          toSlotId: kind === 's' ? val : null, toMemberId: kind === 's' ? state.slots[val].memberId : val,
+          status: 'pending', createdAtMs: Date.now()
+        });
+        showToast('요청했습니다. 상대가 수락하면 반영됩니다. 카톡으로도 알려 주세요.', 'success');
+      });
+    }
+
+    function acceptDialog(w) {
+      const rep = select([['', '선생님들께 말씀 드렸나요? (필수)'], ['reported', '예 (보고 완료)'], ['unreported', '아니오 (미보고)']]);
+      dialog('요청 수락', [h('p', { className: 'text-sm', text: swapText(w) }), rep], '수락하고 반영', async () => {
+        if (!rep.value) throw new Error('보고 여부를 선택해 주세요.');
+        await applySwap(w, rep.value);
+        showToast('근무표에 반영했습니다.', 'success');
+      });
+    }
+
+    async function applySwap(w, report) {
+      await runTransaction(db, async (tx) => {
+        const wRef = doc(db, 'swaps', w.id);
+        if ((await tx.get(wRef)).data()?.status !== 'pending') throw new Error('이미 처리된 요청입니다.');
+        if ((await tx.get(doc(db, 'monthMeta', w.monthKey))).data()?.status !== 'published') throw new Error('게시 상태의 월이 아닙니다.');
+        const moves = [[w.fromSlotId, w.fromMemberId, w.toMemberId]];
+        if (w.toSlotId) moves.push([w.toSlotId, w.toMemberId, w.fromMemberId]);
+        const found = [];
+        for (const [id] of moves) found.push((await tx.get(doc(db, 'slots', id))).data());
+        const now = Date.now();
+        moves.forEach(([id, prev, next], i) => {
+          const s = found[i], m = state.members[next];
+          if (!s || s.memberId !== prev || s.locked) throw new Error('그 사이 근무표가 바뀌었거나 잠겼습니다. 다시 요청해 주세요.');
+          const dow = parseDateStr(s.dateStr).getDay();
+          if (!m || m.active === false || isAway(next, s.dateStr) || m.unavailableDays?.[dow]) throw new Error(`${nameOf(next)}님은 ${s.dateStr}에 근무할 수 없습니다.`);
+          if ({ office: m.canOffice, council: m.canCouncil, curfew: m.canCurfew }[s.dutyType] === false) throw new Error(`${m.name}님은 해당 근무 대상이 아닙니다.`);
+          if (s.dutyType === 'curfew' && dow === 0 && m.gender !== (s.slotIndex === 0 ? 'M' : 'F')) throw new Error('일요일 귀사의 남녀 조건에 맞지 않습니다.');
+          const clash = Object.values(state.slots).some((o) => o.memberId === next && o.dateStr === s.dateStr && !moves.some((x) => x[0] === o.id) && ((o.dutyType === 'curfew') === (s.dutyType === 'curfew') || !state.rules.allowDutyAndCurfew));
+          if (clash) throw new Error(`${m.name}님은 ${s.dateStr}에 이미 근무가 있습니다.`);
+          const changeId = `${now}_${i}_${w.id}`;
+          tx.update(doc(db, 'slots', id), {
+            memberId: next, memberName: m.name, version: (s.version || 0) + 1,
+            lastAssignedMemberId: prev, lastAssignedMemberName: nameOf(prev),
+            reportStatus: report, reportedByName: report === 'reported' ? state.me.name : null, reportedAtMs: report === 'reported' ? now : null,
+            lastChange: { changeId, fromMemberId: prev, fromMemberName: nameOf(prev), toMemberId: next, toMemberName: m.name, changedById: state.me.email, changedByName: state.me.name, changedAtMs: now, reason: '교환 요청 수락' },
+            updatedById: state.me.email, updatedByName: state.me.name, updatedAtMs: now, updatedAt: serverTimestamp()
+          });
+          tx.set(doc(collection(db, 'logs')), { monthKey: w.monthKey, slotId: id, changeId, dateStr: s.dateStr, dutyType: s.dutyType, slotIndex: s.slotIndex, actionType: 'change', summary: `${slotText(s)}: ${nameOf(prev)} → ${m.name}`, fromMemberName: nameOf(prev), toMemberName: m.name, reason: '교환 요청 수락', actorId: state.me.email, actorName: state.me.name, createdAtMs: now, createdAt: serverTimestamp() });
+        });
+        tx.update(wRef, { status: 'done', doneAtMs: now });
+      });
+    }
+
+    const swapText = (w) => {
+      const a = state.slots[w.fromSlotId], b = w.toSlotId && state.slots[w.toSlotId];
+      return `${nameOf(w.fromMemberId)}(${a ? slotText(a) : '?'}) → ${nameOf(w.toMemberId)}${w.toSlotId ? `(${b ? slotText(b) : '?'}) 맞교환` : ' 대타'}`;
+    };
+
+    function openUnavailDialog() {
+      const late = s2.meta.deadline && todayStr() > s2.meta.deadline;
+      if (late && !isAdmin()) return showToast(`신청 마감(${s2.meta.deadline})이 지났습니다.`, 'warn');
+      const mine = s2.unavail[state.me.email] || [];
+      const boxes = Array.from({ length: getDaysInMonth(FIXED_YEAR, state.month) }, (_, i) => {
+        const d = formatDateStr(FIXED_YEAR, state.month, i + 1);
+        return [d, h('input', { type: 'checkbox', checked: mine.includes(d) })];
+      });
+      const grid = h('div', { className: 'grid grid-cols-4 gap-1' }, boxes.map(([d, c]) => h('label', { className: 'flex gap-1 items-center p-2 border rounded-lg text-xs' }, [c, `${Number(d.slice(8))}(${WEEKDAY_LABELS[parseDateStr(d).getDay()]})`])));
+      dialog(`${state.month}월 근무 불가일`, [grid], '저장', async () => {
+        await setDoc(doc(db, 'unavail', `${getMonthKey()}_${state.me.email}`), { monthKey: getMonthKey(), email: state.me.email, dates: boxes.filter((b) => b[1].checked).map((b) => b[0]) });
+        showToast('저장했습니다. 이미 배정된 근무는 자동으로 바뀌지 않습니다.', 'success');
+      });
+    }
+
+    async function setPublished(on) {
+      const data = { status: on ? 'published' : 'draft' };
+      if (on) data.published = structuredClone(Object.fromEntries(Object.entries(state.slots).map(([k, v]) => { const { updatedAt, id, ...rest } = v; return [k, rest]; })));
+      await setDoc(doc(db, 'monthMeta', getMonthKey()), data, { merge: true });
+    }
+    async function restorePublished() {
+      const batch = writeBatch(db), saved = s2.meta.published || {};
+      Object.keys(state.slots).forEach((id) => { if (!saved[id]) batch.delete(doc(db, 'slots', id)); });
+      Object.entries(saved).forEach(([id, v]) => batch.set(doc(db, 'slots', id), { ...v, version: (state.slots[id]?.version || 0) + 1, updatedAtMs: Date.now() }));
+      s2.swaps.filter((w) => w.status === 'pending').forEach((w) => batch.update(doc(db, 'swaps', w.id), { status: 'canceled' }));
+      await batch.commit();
+    }
+
+    function renderStage2() {
+      const cal = $('calendarBody').parentElement;
+      let box = $('stage2');
+      if (!box) { box = h('div', { id: 'stage2', className: 'space-y-3 mb-3' }); cal.before(box); }
+      cal.classList.toggle('max-sm:hidden', !showCal);
+      const today = todayStr(), mk = getMonthKey(), last = getDaysInMonth(FIXED_YEAR, state.month);
+      const start = today.startsWith(mk) ? Number(today.slice(8)) : 1;
+      const days = [];
+      for (let d = start; d <= Math.min(last, start + 6); d++) {
+        const ds = formatDateStr(FIXED_YEAR, state.month, d);
+        const chips = getExpectedSlotsForDate(ds).map((sp) => {
+          const id = state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)]?.memberId;
+          return btn(`${sp.label} ${nameOf(id)}`, () => openSlotModal(sp), id === state.me.email ? 'bg-amber-100 border-amber-400' : 'bg-white border-slate-200');
+        });
+        days.push(h('div', { className: `flex gap-2 p-2 rounded-xl ${ds === today ? 'bg-blue-50 border border-blue-300' : ''}` }, [h('b', { className: 'w-16 shrink-0 text-xs py-2', text: `${ds === today ? '오늘 ' : ''}${d}(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]})` }), h('div', { className: 'flex flex-wrap gap-1 text-xs' }, chips.length ? chips : ['휴무'])]));
+      }
+      const tools = [btn('🔁 대타·교환', openSwapDialog), btn('🙅 불가일 신청', openUnavailDialog), btn(showCal ? '달력 숨기기' : '전체 달력', () => { showCal = !showCal; renderStage2(); }, 'bg-white border-slate-300 sm:hidden')];
+      if (isAdmin()) {
+        tools.push(isPublished() ? btn('게시 해제', () => openConfirmModal('게시 해제', '작성 중으로 되돌립니다.', () => setPublished(false).catch(fail))) : btn('📢 월 확정·게시', () => openConfirmModal('월 확정·게시', '게시하면 임원이 교환을 요청할 수 있고 랜덤 배정·비우기가 막힙니다.', () => setPublished(true).catch(fail)), 'bg-emerald-600 text-white border-emerald-600'));
+        if (s2.meta.published) tools.push(btn('↩ 게시본으로 복원', () => openConfirmModal('게시본 복원', '마지막 게시 시점으로 되돌립니다. 이후 교환과 수정은 사라집니다.', () => restorePublished().catch(fail))));
+        tools.push(h('label', { className: 'text-xs flex items-center gap-1' }, ['불가일 마감', h('input', { type: 'date', value: s2.meta.deadline || '', className: 'border rounded-lg p-1', onChange: (e) => setDoc(doc(db, 'monthMeta', mk), { deadline: e.target.value }, { merge: true }).catch(fail) })]));
+      }
+      const pend = s2.swaps.filter((w) => w.status === 'pending' && (isAdmin() || [w.fromMemberId, w.toMemberId].includes(state.me.email)));
+      const reqs = pend.map((w) => h('div', { className: 'flex flex-wrap items-center gap-2 p-2 rounded-xl bg-amber-50 text-xs' }, [swapText(w),
+        w.toMemberId === state.me.email ? btn('수락', () => acceptDialog(w), 'bg-blue-600 text-white border-blue-600') : null,
+        w.toMemberId === state.me.email ? btn('거절', () => updateDoc(doc(db, 'swaps', w.id), { status: 'rejected' }).catch(fail)) : null,
+        w.fromMemberId === state.me.email ? btn('취소', () => updateDoc(doc(db, 'swaps', w.id), { status: 'canceled' }).catch(fail)) : null]));
+      const away = isAdmin() ? Object.entries(s2.unavail).filter(([, v]) => v.length).map(([e, v]) => `${nameOf(e)}: ${v.map((d) => Number(d.slice(8))).join(', ')}일`).join(' · ') : '';
+      box.replaceChildren(
+        h('div', { className: 'flex flex-wrap items-center gap-2' }, [h('b', { className: 'text-xs', text: isPublished() ? '✅ 게시됨' : '📝 작성 중' }), ...tools]),
+        ...reqs, away ? h('p', { className: 'text-xs text-slate-600', text: `불가일 ${away}` }) : '',
+        h('div', { className: 'sm:hidden bg-white rounded-2xl border p-2 space-y-1' }, days));
+    }
+
     function renderAll() {
       if (!state.me) return;
       renderUnreportedBanner();
       renderMyNextDutyChip();
       renderCalendar();
+      renderStage2();
       renderSidebar();
     }
 
@@ -1360,6 +1523,7 @@
       const dowLabel = WEEKDAY_LABELS[parseDateStr(spec.dateStr).getDay()];
       $('slotModalTitle').textContent = `${spec.dateStr} (${dowLabel}) · ${spec.label}`;
       $('slotModalSubtitle').textContent = `${DUTY_META[spec.dutyType].label} (${DUTY_META[spec.dutyType].timeText})`;
+      $('slotMemberSelect').disabled = !isAdmin();
       $('slotAutoActor').textContent = `${state.me.role || ''} ${state.me.name}`.trim();
       $('slotConflictBox').classList.add('hidden');
       $('slotReasonInput').value = '';
@@ -1493,6 +1657,8 @@
     }
 
     async function saveSlotModal() {
+      if (!isAdmin()) return showToast('담당자 변경은 [대타·교환] 요청으로 해 주세요.', 'info');
+      { const t = $('slotMemberSelect').value, d = state.editModal?.spec.dateStr; if (t && isAway(t, d)) showToast('주의: 불가일을 신청한 임원입니다.', 'warn'); }
       if (!state.editModal || state.isMonthLoading) return;
       const { spec, slotId, openedVersion } = state.editModal;
       const targetMemberId = $('slotMemberSelect').value || null;
@@ -1800,6 +1966,7 @@
     }
 
     function runRandomAssignmentConfirm() {
+      if (isPublished()) return showToast('게시된 월입니다. 먼저 게시를 해제하세요.', 'warn');
       if (!isAdmin() || state.isMonthLoading) return;
       const target = $('randomTargetSelect').value;
       const targetNames = { all: '전체(3종)', office: '사무실 근로장학', council: '사생회 근로', curfew: '귀사' };
@@ -1861,6 +2028,7 @@
         if (spec.dutyType === 'council' && m.canCouncil === false) return false;
         if (spec.dutyType === 'curfew' && m.canCurfew === false) return false;
         if (spec.requiredGender && m.gender !== spec.requiredGender) return false;
+          if (isAway(m.email, spec.dateStr)) return false;
 
         const dow = parseDateStr(spec.dateStr).getDay();
         if (Array.isArray(m.unavailableDays) && m.unavailableDays[dow]) return false;
@@ -1973,6 +2141,7 @@
     }
 
     function clearSlotsConfirm(clearAll) {
+      if (isPublished()) return showToast('게시된 월입니다. 먼저 게시를 해제하세요.', 'warn');
       if (!isAdmin() || state.isMonthLoading) return;
       const targets = Object.values(state.slots).filter((s) => clearAll || !s.locked);
       if (targets.length === 0) {
@@ -2015,6 +2184,7 @@
     }
 
     function undoBatchConfirm() {
+      if (isPublished()) return showToast('게시된 월입니다. 먼저 게시를 해제하세요.', 'warn');
       if (!isAdmin() || !state.undoSnapshot || state.isMonthLoading) return;
       const snap = state.undoSnapshot;
       openConfirmModal(
