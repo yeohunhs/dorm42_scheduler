@@ -2572,6 +2572,21 @@
                 text: m.gender === 'M' ? '남' : '여',
                 onClick: () => upsertMember({ ...m, gender: m.gender === 'M' ? 'F' : 'M' })
               }),
+              admin && !isSelf && inactive
+                ? h('button', {
+                    type: 'button',
+                    className: 'px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-600 text-white',
+                    text: '삭제',
+                    onClick: () => openConfirmModal(
+                      '임원 완전 삭제',
+                      `${m.name}(${m.email})님을 삭제할까요?\n되돌릴 수 없습니다. 과거 근무 기록의 이름은 남습니다.`,
+                      async () => {
+                        try { await deleteDoc(doc(db, 'members', m.email)); showToast('삭제했습니다.', 'success'); }
+                        catch (e) { showToast(formatFirebaseError(e, '임원 삭제'), 'error'); }
+                      }
+                    )
+                  })
+                : null,
               admin && !isSelf
                 ? h('button', {
                     type: 'button',
