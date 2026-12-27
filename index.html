@@ -72,6 +72,15 @@
     #dayList .row > div:not(:has(button)) { align-items:center; justify-content:center; }
     #dayList .row > div > button { flex:1 1 0; min-width:0; border:0 !important; border-left:1px solid #cbd5e1 !important; padding:6px 2px; text-align:center; }
     #dayList .row > div > button:first-child { border-left:0 !important; }
+    /* 칸 높이 줄이기 */
+    div:has(> #stage2) { align-content:start; }
+    .calendar-grid { gap:5px 8px; }
+    div.calendar-grid:not(#calendarBody) > div { padding-top:4px; padding-bottom:4px; }
+    #calendarBody { padding-top:5px; padding-bottom:6px; }
+    #calendarBody > div { min-height:88px !important; padding:3px 5px !important; gap:0 !important; }
+    #calendarBody .slot-card { padding:0 2px; font-size:13px; line-height:18px; }
+    #calendarBody .duty-curfew { font-size:11px !important; line-height:16px; }
+    #calendarBody > div > div:first-child button { font-size:12px; padding-top:0; padding-bottom:0; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -377,7 +386,7 @@
       signOut,
       onAuthStateChanged
     } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
-    import {
+    import { getDocs,
       getFirestore,
       collection,
       doc,
@@ -2025,7 +2034,26 @@
           counts[email][dutyType] = (counts[email][dutyType] || 0) + 1;
           counts[email].total += 1;
         }
+        addDow(email, dateStr);
       };
+
+      // 요일별 횟수 (일·금은 이전 달까지 누적), 전월 말일은 연속근무 판정에 사용
+      const dowCounts = {};
+      const dowOf = (email, dow) => dowCounts[email]?.[dow] || 0;
+      const addDow = (email, dateStr) => { const dow = parseDateStr(dateStr).getDay(); (dowCounts[email] ||= {})[dow] = dowOf(email, dow) + 1; };
+      try {
+        const past = await getDocs(query(collection(db, 'slots'), where('monthKey', '<', getMonthKey())));
+        const lastPrevDay = addDays(formatDateStr(FIXED_YEAR, state.month, 1), -1);
+        past.forEach((d) => {
+          const p = d.data();
+          if (!p.memberId) return;
+          const dow = parseDateStr(p.dateStr).getDay();
+          if (dow === 0 || dow === 5) addDow(p.memberId, p.dateStr);
+          if (p.dateStr === lastPrevDay) {
+            (dayAssignments[p.dateStr] ||= { duty: new Set(), curfew: new Set(), all: new Set() }).all.add(p.memberId);
+          }
+        });
+      } catch (e) { console.error(e); showToast('이전 달 기록을 읽지 못해 이번 달만 계산합니다.', 'warn'); }
 
       const plannedSlots = [];
       for (let d = 1; d <= daysInMonth; d++) {
@@ -2085,11 +2113,17 @@
         let picked = null;
         if (candidates.length > 0) {
           if (state.rules.balanceCount) {
-            const minTypeCount = Math.min(...candidates.map((m) => counts[m.email][item.spec.dutyType]));
-            const tier1 = candidates.filter((m) => counts[m.email][item.spec.dutyType] === minTypeCount);
-            const minTotal = Math.min(...tier1.map((m) => counts[m.email].total));
-            const tier2 = tier1.filter((m) => counts[m.email].total === minTotal);
-            picked = tier2[Math.floor(Math.random() * tier2.length)];
+            // 일·금: 그 요일 횟수가 최우선, 그 외: 유형·총 횟수 다음에 같은 요일 횟수
+            const dow = parseDateStr(item.spec.dateStr).getDay();
+            const keys = (dow === 0 || dow === 5)
+              ? [(e) => dowOf(e, dow), (e) => counts[e][item.spec.dutyType], (e) => counts[e].total]
+              : [(e) => counts[e][item.spec.dutyType], (e) => counts[e].total, (e) => dowOf(e, dow)];
+            let pool = candidates;
+            for (const key of keys) {
+              const min = Math.min(...pool.map((m) => key(m.email)));
+              pool = pool.filter((m) => key(m.email) === min);
+            }
+            picked = pool[Math.floor(Math.random() * pool.length)];
           } else {
             picked = candidates[Math.floor(Math.random() * candidates.length)];
           }
