@@ -1354,7 +1354,7 @@
         w.toMemberId === state.me.email ? btn('수락', () => acceptDialog(w), 'bg-blue-600 text-white border-blue-600') : null,
         w.toMemberId === state.me.email ? btn('거절', () => updateDoc(doc(db, 'swaps', w.id), { status: 'rejected' }).catch(fail)) : null,
         w.fromMemberId === state.me.email ? btn('취소', () => updateDoc(doc(db, 'swaps', w.id), { status: 'canceled' }).catch(fail)) : null]));
-      const away = isAdmin() ? Object.entries(s2.unavail).filter(([, v]) => v.length).map(([e, v]) => `${nameOf(e)}: ${v.map((d) => Number(d.slice(8))).join(', ')}일`).join(' · ') : '';
+      const away = isAdmin() ? Object.entries(s2.unavail).filter(([e, v]) => v.length && state.members[e] && state.members[e].active !== false).map(([e, v]) => `${nameOf(e)}: ${v.map((d) => Number(d.slice(8))).join(', ')}일`).join(' · ') : '';
       box.replaceChildren(
         h('div', { className: 'flex flex-wrap items-center gap-2' }, [h('b', { className: 'text-xs', text: isPublished() ? '게시됨' : '작성 중' }), ...tools]),
         ...reqs, away ? h('p', { className: 'text-xs text-slate-600', text: `불가일 ${away}` }) : '',
@@ -2627,7 +2627,12 @@
                       '임원 완전 삭제',
                       `${m.name}(${m.email})님을 삭제할까요?\n되돌릴 수 없습니다. 과거 근무 기록의 이름은 남습니다.`,
                       async () => {
-                        try { await deleteDoc(doc(db, 'members', m.email)); showToast('삭제했습니다.', 'success'); }
+                        try {
+                          const away = await getDocs(query(collection(db, 'unavail'), where('email', '==', m.email)));
+                          await Promise.all(away.docs.map((d) => deleteDoc(d.ref)));
+                          await deleteDoc(doc(db, 'members', m.email));
+                          showToast('삭제했습니다.', 'success');
+                        }
                         catch (e) { showToast(formatFirebaseError(e, '임원 삭제'), 'error'); }
                       }
                     )
