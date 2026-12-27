@@ -83,6 +83,15 @@
     #calendarBody > div > div:first-child button { font-size:12px; padding-top:0; padding-bottom:0; }
     #stage2 button.bg-emerald-600, #stage2 button.bg-blue-600, body > div.fixed button.bg-blue-600 { background:#1d4ed8 !important; color:#fff !important; border-color:#1d4ed8 !important; }
     #toolbarBox #btnClearAll, #toolbarBox #btnClearUnlocked { color:#be123c !important; border-color:#be123c !important; }
+    #toolbarBox #btnExportExcel { background:#107c41 !important; border-color:#107c41 !important; color:#fff !important; }
+    #toolbarBox #btnOpenKakao { background:#fee500 !important; border-color:#e5ce00 !important; color:#191919 !important; }
+    .cal-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; }
+    .cal-head { background:#bdd7ee; border:1px solid #000; text-align:center; font-size:12px; font-weight:700; }
+    .cal-cell { border:1px solid #000; min-height:78px; font-size:11px; text-align:center; line-height:15px; }
+    .cal-name { overflow:hidden; white-space:nowrap; text-overflow:clip; letter-spacing:-0.3px; }
+    .c-office { color:#00874a; } .c-council { color:#000; } .c-curfew { color:#64748b; border-top:1px dotted #94a3b8; }
+    .c-curfew + .c-curfew { border-top:0; }
+    .cal-name.mine { background:#fff2a8; font-weight:700; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -475,7 +484,7 @@
         key: 'curfew',
         label: '귀사',
         shortLabel: '귀사',
-        timeText: '24:20~24:40',
+        timeText: '00:20~00:40',
         hours: 0,
         cardBg: 'bg-teal-50/90 border-teal-200',
         badgeBg: 'bg-teal-600 text-white'
@@ -1104,6 +1113,7 @@
     // 헤더 / 툴바 UI 갱신
     // =========================================================================
     function updateUserHeaderUI() {
+      $('calendarHintText').textContent = isAdmin() ? '칸을 눌러 배정 · 잠긴 칸(고정)은 관리자만 수정' : '칸을 눌러 확인·보고 처리 / 담당자 변경은 대타·교환';
       if (!state.me) return;
       $('currentUserBadge').textContent = `${state.me.role || ''} ${state.me.name || state.me.email}`.trim();
       const roleBadge = $('currentRoleBadge');
@@ -1286,6 +1296,28 @@
       await batch.commit();
     }
 
+    function openCalendarPopup() {
+      const y = FIXED_YEAR, mo = state.month, first = new Date(y, mo - 1, 1).getDay();
+      const wrap = h('div', { className: 'fixed inset-0 z-50 bg-white overflow-y-auto p-1.5' });
+      const cells = ['일', '월', '화', '수', '목', '금', '토'].map((w) => h('div', { className: 'cal-head', text: w }));
+      for (let i = 0; i < first; i++) cells.push(h('div', {}));
+      for (let d = 1; d <= getDaysInMonth(y, mo); d++) {
+        const ds = formatDateStr(y, mo, d), dow = (first + d - 1) % 7;
+        const lines = getExpectedSlotsForDate(ds).map((sp) => {
+          const sd = state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)] || null;
+          if (state.filterMode !== 'all' && !matchesFilter(sd)) return null;
+          const name = sd?.memberId ? (state.members[sd.memberId]?.name || sd.memberName) : '-';
+          return h('div', { className: `cal-name c-${sp.dutyType}${sd?.memberId === state.me.email ? ' mine' : ''}`, text: name });
+        });
+        cells.push(h('div', { className: 'cal-cell' }, [h('div', { className: dow === 0 || HOLIDAYS_2027[ds] ? 'text-rose-600' : dow === 6 ? 'text-blue-600' : '', text: String(d) }), ...lines]));
+      }
+      wrap.append(
+        h('div', { className: 'flex items-center justify-between p-1' }, [h('b', { text: `${y}년 ${mo}월` }), btn('닫기', () => wrap.remove())]),
+        h('p', { className: 'text-[11px] px-1 pb-1', text: '초록 야간행정 · 검정 사생회 · 회색 귀사 · 노랑 내 근무' }),
+        h('div', { className: 'cal-grid' }, cells));
+      document.body.appendChild(wrap);
+    }
+
     function renderStage2() {
       const cal = $('calendarBody').parentElement;
       let box = $('stage2');
@@ -1303,7 +1335,7 @@
           const sd = state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)];
           const color = `duty-${sp.dutyType} ${sd?.memberId === state.me.email ? 'mine' : ''}`;
           const b = btn('', () => openSlotModal(sp), `${color} flex-1 min-w-[30%]`);
-          b.append(h('span', { className: 'block text-[11px] font-medium text-slate-500', text: `${sp.label}${sd?.locked ? ' 고정' : ''}${sd?.reportStatus === 'unreported' ? ' · 미보고' : ''}` }), h('span', { className: 'block text-sm', text: sd?.memberId ? nameOf(sd.memberId) : '빈칸' }));
+          b.append(h('span', { className: 'block text-[11px] font-medium text-slate-500', text: `${sp.label}${sd?.locked ? ' 고정' : ''}` }), sd?.reportStatus === 'unreported' ? h('span', { className: 'block text-[11px] font-bold text-rose-600', text: '미보고' }) : '', h('span', { className: 'block text-sm', text: sd?.memberId ? nameOf(sd.memberId) : '빈칸' }));
           return b;
         });
         const date = h('button', { type: 'button', className: `day text-left text-sm font-bold ${HOLIDAYS_2027[ds] ? 'text-rose-600' : ''}`, text: `${ds === today ? '오늘 · ' : ''}${d}일(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]}) ${HOLIDAYS_2027[ds] || ''}`,
@@ -1311,10 +1343,10 @@
         days.push(h('div', { className: `row ${ds === today ? 'today' : ''}` }, [date, h('div', { className: 'flex flex-wrap gap-1.5 text-xs text-slate-500' }, chips.length ? chips : ['휴무'])]));
       }
       const tab = (text, month) => btn(text, () => { showMonth = month; renderStage2(); }, `flex-1 ${showMonth === month ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-300'}`);
-      const tools = [btn('대타·교환', openSwapDialog), btn('불가일 신청', openUnavailDialog)];
+      const tools = [btn('달력 보기', openCalendarPopup, 'bg-white border-slate-300 sm:hidden'), btn('대타·교환', openSwapDialog), btn('불가일 신청', openUnavailDialog)];
       if (isAdmin()) {
         tools.push(isPublished() ? btn('게시 해제', () => openConfirmModal('게시 해제', '작성 중으로 되돌립니다.', () => setPublished(false).catch(fail))) : btn('월 확정·게시', () => openConfirmModal('월 확정·게시', '게시하면 임원이 교환을 요청할 수 있고 랜덤 배정·비우기가 막힙니다.', () => setPublished(true).catch(fail)), 'bg-emerald-600 text-white border-emerald-600'));
-        if (s2.meta.published) tools.push(btn('게시본으로 복원', () => openConfirmModal('게시본 복원', '마지막 게시 시점으로 되돌립니다. 이후 교환과 수정은 사라집니다.', () => restorePublished().catch(fail))));
+        if (s2.meta.published) tools.push(btn('게시본으로 복원', () => openConfirmModal('게시본 복원', '마지막 게시 시점으로 되돌립니다. 이후 교환과 수정은 사라지고, 대기 중인 교환 요청도 취소됩니다.', () => restorePublished().catch(fail))));
         tools.push(h('label', { className: 'text-xs flex items-center gap-1' }, ['불가일 마감', h('input', { type: 'date', value: s2.meta.deadline || '', className: 'border rounded-lg p-1', onChange: (e) => setDoc(doc(db, 'monthMeta', mk), { deadline: e.target.value }, { merge: true }).catch(fail) })]));
       }
       const pend = s2.swaps.filter((w) => w.status === 'pending' && (isAdmin() || [w.fromMemberId, w.toMemberId].includes(state.me.email)));
@@ -1561,10 +1593,11 @@
       $('slotModalSubtitle').textContent = `${DUTY_META[spec.dutyType].label} (${DUTY_META[spec.dutyType].timeText})`;
       $('slotMemberSelect').disabled = !isAdmin();
       $('btnSaveSlotModal').classList.toggle('hidden', !isAdmin());
-      $('calendarHintText').textContent = isAdmin() ? '칸을 눌러 배정 · 잠긴 칸(고정)은 관리자만 수정' : '칸을 눌러 확인·보고 처리 / 담당자 변경은 대타·교환';
       $('slotAutoActor').textContent = `${state.me.role || ''} ${state.me.name}`.trim();
       $('slotConflictBox').classList.add('hidden');
       $('slotReasonInput').value = '';
+      $('slotReasonInput').parentElement.classList.toggle('hidden', !isAdmin());
+      $('slotAutoActor').parentElement.classList.toggle('hidden', !isAdmin());
 
       // 최근 변경 이력 표시
       const histBox = $('slotHistoryBox');
@@ -2782,12 +2815,12 @@
           // 귀사: 실제 시작은 익일 00:20 ~ 00:40
           dtStart = `${nextYmd}T002000`;
           dtEnd = `${nextYmd}T004000`;
-          summary = '[사생회] 귀사 근무 (24:20~24:40)';
-          desc = `${s.dateStr} 밤 24:20~24:40 (익일 00:20~00:40) 귀사 근무`;
+          summary = '[사생회] 귀사 근무 (00:20~00:40)';
+          desc = `${s.dateStr} 근무일 · 익일 00:20~00:40 귀사 근무`;
           alarms = [
-            { trigger: '-PT20M', msg: '20분 뒤 24:20(익일 00:20) 귀사 근무 시작입니다!' },
-            { trigger: '-PT1H20M', msg: '오늘 밤 24:20(익일 00:20) 귀사 근무 예정입니다. (23:00 알림)' },
-            { trigger: '-PT5H20M', msg: '오늘 밤 24:20(익일 00:20) 귀사 근무가 있습니다. (19:00 리마인더)' }
+            { trigger: '-PT20M', msg: '20분 뒤 익일 00:20 귀사 근무 시작입니다!' },
+            { trigger: '-PT1H20M', msg: '오늘 밤 익일 00:20 귀사 근무 예정입니다. (23:00 알림)' },
+            { trigger: '-PT5H20M', msg: '오늘 밤 익일 00:20 귀사 근무가 있습니다. (19:00 리마인더)' }
           ];
         }
 
@@ -2869,7 +2902,7 @@
         `[42대 사생회 2027년 ${state.month}월 근무표 안내]`,
         `• 사무실 근로장학: 19:00~24:00 (5h)`,
         `• 사생회 근로: 19:00~23:00 (4h)`,
-        `• 귀사: 24:20~24:40 (일요일 남1+여1)`,
+        `• 귀사: 00:20~00:40 (일요일 남1+여1)`,
         ''
       ];
 
