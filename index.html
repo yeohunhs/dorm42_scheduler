@@ -42,6 +42,24 @@
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
+    /* 근로 시간표 양식 스타일 */
+    body { background:#fff; }
+    section, aside { border-radius:0 !important; box-shadow:none !important; border-color:#cbd5e1 !important; }
+    .calendar-grid { gap:8px 10px; padding:0 8px; border:0 !important; }
+    .calendar-grid > * { border:1.5px solid #000 !important; }
+    #calendarBody { padding-top:8px; padding-bottom:10px; }
+    #calendarBody > div { background:#fff !important; gap:2px !important; align-items:stretch; }
+    #calendarBody > div > div:first-child button { font-weight:400; font-size:14px; }
+    #calendarBody > div > div:first-child span { background:none !important; font-weight:400; }
+    div.calendar-grid:not(#calendarBody) > div { background:#bdd7ee; border-radius:0; }
+    #calendarBody .slot-card { border:0 !important; border-radius:0; background:transparent !important; box-shadow:none !important; transform:none; padding:2px; text-align:center; font-size:14px; }
+    #calendarBody .slot-card:hover { background:#f1f5f9 !important; }
+    #calendarBody .slot-card.my-duty-highlight { background:#fff2a8 !important; }
+    .duty-office .nm { color:#00b050; } .duty-council .nm { color:#000; } .duty-curfew { font-size:12px !important; color:#475569; }
+    #toolbarBox button, #toolbarBox select, #stage2 button { border-radius:2px !important; background:#fff !important; color:#000 !important; border:1px solid #64748b !important; font-weight:500; }
+    #toolbarBox button.bg-slate-900, #stage2 button.bg-slate-900 { background:#bdd7ee !important; }
+    #stage2 button.mine { background:#fff2a8 !important; }
+    #stage2 button.duty-office span:last-child { color:#00b050; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -85,7 +103,7 @@
     <div id="unreportedBanner" class="hidden bg-rose-600 text-white px-4 py-2.5">
       <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 text-sm">
         <div class="flex items-center gap-2 font-semibold">
-          <span>🚨</span>
+          <span></span>
           <span id="unreportedBannerText">선생님 미보고 건이 있습니다.</span>
         </div>
         <div class="flex items-center gap-2">
@@ -103,7 +121,7 @@
           <div class="flex items-center gap-2">
             <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">42대</span>
             <h1 class="text-base sm:text-lg font-bold text-slate-900">실시간 공유 근무표</h1>
-            <span id="syncBadge" class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">🟢 실시간 연결</span>
+            <span id="syncBadge" class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">실시간 연결</span>
           </div>
           <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             <button id="btnPrevMonth" class="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 font-bold text-slate-700 disabled:opacity-40" title="이전 달">&lt;</button>
@@ -141,14 +159,14 @@
 
       <!-- 2단 툴바: 필터 + 관리자 일괄 작업 + 내보내기 -->
       <div class="border-t border-slate-100 bg-slate-50/80">
-        <button type="button" class="sm:hidden w-full px-4 py-2 text-left text-xs font-bold text-slate-700" onclick="document.getElementById('toolbarBox').classList.toggle('max-sm:hidden')">⚙️ 필터·내보내기·관리 ▾</button>
+        <button type="button" class="sm:hidden w-full px-4 py-2 text-left text-xs font-bold text-slate-700" onclick="document.getElementById('toolbarBox').classList.toggle('max-sm:hidden')">필터·내보내기·관리 ▾</button>
         <div id="toolbarBox" class="max-sm:hidden max-w-[1600px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
           <!-- 필터 -->
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
             <button data-filter="all" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-slate-900 text-white">전체</button>
             <button data-filter="mine" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">내 근무만</button>
-            <button data-filter="unreported" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">🚨 미보고만</button>
-            <button data-filter="changed" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">✏️ 변경됨만</button>
+            <button data-filter="unreported" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">미보고만</button>
+            <button data-filter="changed" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100">변경됨만</button>
             <select id="filterMemberSelect" class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-semibold text-slate-700">
               <option value="">임원별 보기...</option>
             </select>
@@ -164,16 +182,16 @@
                 <option value="council">대상: 사생회만</option>
                 <option value="curfew">대상: 귀사만</option>
               </select>
-              <button id="btnRandomAssign" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-40">🎲 랜덤 배정</button>
-              <button id="btnClearUnlocked" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 disabled:opacity-40">🧹 미고정 비우기</button>
-              <button id="btnClearAll" class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 font-bold hover:bg-rose-100 disabled:opacity-40">🗑️ 전체 비우기</button>
-              <button id="btnUndoBatch" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 text-white font-bold hover:bg-slate-900 disabled:opacity-40">↩️ 직전 상태로 되돌리기</button>
+              <button id="btnRandomAssign" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-40">랜덤 배정</button>
+              <button id="btnClearUnlocked" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 disabled:opacity-40">미고정 비우기</button>
+              <button id="btnClearAll" class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 font-bold hover:bg-rose-100 disabled:opacity-40">전체 비우기</button>
+              <button id="btnUndoBatch" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 text-white font-bold hover:bg-slate-900 disabled:opacity-40">직전 상태로 되돌리기</button>
             </div>
 
             <!-- 공용 내보내기 -->
-            <button id="btnExportIcs" class="px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold hover:bg-indigo-100">📅 내 캘린더(.ics)</button>
-            <button id="btnExportExcel" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700">📊 엑셀(.xlsx)</button>
-            <button id="btnOpenKakao" class="px-3 py-1.5 rounded-lg bg-yellow-400 text-slate-900 font-bold hover:bg-yellow-500">💬 카톡 공지</button>
+            <button id="btnExportIcs" class="px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold hover:bg-indigo-100">내 캘린더(.ics)</button>
+            <button id="btnExportExcel" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700">엑셀(.xlsx)</button>
+            <button id="btnOpenKakao" class="px-3 py-1.5 rounded-lg bg-yellow-400 text-slate-900 font-bold hover:bg-yellow-500">카톡 공지</button>
           </div>
         </div>
       </div>
@@ -191,12 +209,12 @@
             <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>사생회 19~23 (4h)</span>
             <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-teal-500"></span>귀사 24:20~40 (일요일 남1+여1)</span>
           </div>
-          <div id="calendarHintText" class="text-slate-500">근무 칸을 클릭해 배정·대타 기록 | 잠긴 칸(🔒)은 관리자만 수정 가능</div>
+          <div id="calendarHintText" class="text-slate-500">근무 칸을 클릭해 배정·대타 기록 | 잠긴 칸(고정)은 관리자만 수정 가능</div>
         </div>
 
         <!-- 요일 헤더 -->
         <div class="calendar-grid border-b border-slate-200 bg-slate-100/70 text-center text-xs font-bold">
-          <div class="py-2 text-rose-600">일 (귀사 남·여)</div>
+          <div class="py-2 text-rose-600">일</div>
           <div class="py-2 text-slate-700">월</div>
           <div class="py-2 text-slate-700">화</div>
           <div class="py-2 text-slate-700">수</div>
@@ -218,9 +236,9 @@
       <!-- 우측 사이드바 (3칸) -->
       <aside class="xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col max-h-[calc(100vh-150px)] xl:sticky xl:top-[128px]">
         <div class="grid grid-cols-3 border-b border-slate-200 bg-slate-50 text-xs font-bold">
-          <button data-tab="logs" class="tab-btn py-3 border-b-2 border-slate-900 text-slate-900 bg-white">🔔 알림/이력</button>
-          <button data-tab="stats" class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800">📊 근무 집계</button>
-          <button data-tab="admin" class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800">👥 임원/규칙</button>
+          <button data-tab="logs" class="tab-btn py-3 border-b-2 border-slate-900 text-slate-900 bg-white">알림/이력</button>
+          <button data-tab="stats" class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800">근무 집계</button>
+          <button data-tab="admin" class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800">임원/규칙</button>
         </div>
         <div id="sidebarContent" class="p-3.5 overflow-y-auto flex-1 space-y-3 text-sm"></div>
       </aside>
@@ -270,7 +288,7 @@
         <!-- 선생님 보고 여부 (필수 조건일 때 표시) -->
         <div id="teacherReportSection" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2.5">
           <div>
-            <p class="text-xs font-bold text-rose-900">📢 선생님들께 말씀 드렸나요? <span class="text-rose-600">(필수)</span></p>
+            <p class="text-xs font-bold text-rose-900">선생님들께 말씀 드렸나요? <span class="text-rose-600">(필수)</span></p>
             <p id="teacherReportHint" class="text-[11px] text-rose-700 mt-0.5"></p>
           </div>
           <div class="grid grid-cols-2 gap-2">
@@ -288,7 +306,7 @@
         <!-- 잠금 옵션 (관리자 전용) -->
         <div id="slotLockSection" class="hidden flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
           <div>
-            <p class="text-xs font-bold text-slate-800">🔒 이 칸 잠금 (관리자 전용)</p>
+            <p class="text-xs font-bold text-slate-800">고정 이 칸 잠금 (관리자 전용)</p>
             <p class="text-[11px] text-slate-500">잠긴 칸은 랜덤 재추첨 제외 및 일반 임원 수정 차단</p>
           </div>
           <input id="slotLockCheckbox" type="checkbox" class="w-4 h-4 accent-slate-900" />
@@ -296,7 +314,7 @@
       </div>
 
       <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
-        <button id="btnMarkSingleReported" class="hidden px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">✅ 보고 완료 처리</button>
+        <button id="btnMarkSingleReported" class="hidden px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">보고 완료 처리</button>
         <div class="flex items-center gap-2 ml-auto">
           <button id="btnCancelSlotModal" class="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100">취소</button>
           <button id="btnSaveSlotModal" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-40">저장</button>
@@ -321,7 +339,7 @@
   <div id="kakaoModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h3 class="text-base font-bold text-slate-900">💬 카카오톡 공지 양식</h3>
+        <h3 class="text-base font-bold text-slate-900">카카오톡 공지 양식</h3>
         <button id="btnCloseKakaoModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 font-bold">✕</button>
       </div>
       <div class="p-4">
@@ -1091,7 +1109,7 @@
       if (!btn) return;
       if (isAdmin() && state.undoSnapshot) {
         btn.classList.remove('hidden');
-        btn.textContent = `↩️ 직전 상태로 되돌리기 (${state.undoSnapshot.actionLabel || '백업'})`;
+        btn.textContent = `직전 상태로 되돌리기 (${state.undoSnapshot.actionLabel || '백업'})`;
       } else {
         btn.classList.add('hidden');
       }
@@ -1251,9 +1269,9 @@
         if (state.filterMode !== 'all' && !shown.length) continue;
         const chips = shown.map((sp) => {
           const sd = state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)];
-          const color = sd?.memberId === state.me.email ? 'bg-amber-100 border-amber-400' : DUTY_META[sp.dutyType].cardBg;
+          const color = `duty-${sp.dutyType} ${sd?.memberId === state.me.email ? 'mine' : ''}`;
           const b = btn('', () => openSlotModal(sp), `${color} flex-1 min-w-[30%]`);
-          b.append(h('span', { className: 'block text-[11px] font-medium text-slate-500', text: `${sp.label}${sd?.locked ? ' 🔒' : ''}${sd?.reportStatus === 'unreported' ? ' 🚨' : ''}` }), h('span', { className: 'block text-sm', text: sd?.memberId ? nameOf(sd.memberId) : '빈칸' }));
+          b.append(h('span', { className: 'block text-[11px] font-medium text-slate-500', text: `${sp.label}${sd?.locked ? ' 고정' : ''}${sd?.reportStatus === 'unreported' ? ' ' : ''}` }), h('span', { className: 'block text-sm', text: sd?.memberId ? nameOf(sd.memberId) : '빈칸' }));
           return b;
         });
         const date = h('button', { type: 'button', className: `text-left text-sm font-bold ${HOLIDAYS_2027[ds] ? 'text-rose-600' : ''}`, text: `${ds === today ? '오늘 · ' : ''}${d}일(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]}) ${HOLIDAYS_2027[ds] || ''}${isAdmin() ? ' ✎' : ''}`,
@@ -1261,10 +1279,10 @@
         days.push(h('div', { className: `space-y-1 p-2 border-b border-slate-100 ${ds === today ? 'bg-blue-50 rounded-xl' : ''}` }, [date, h('div', { className: 'flex flex-wrap gap-1.5 text-xs text-slate-500' }, chips.length ? chips : ['휴무'])]));
       }
       const tab = (text, month) => btn(text, () => { showMonth = month; renderStage2(); }, `flex-1 ${showMonth === month ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-300'}`);
-      const tools = [btn('🔁 대타·교환', openSwapDialog), btn('🙅 불가일 신청', openUnavailDialog)];
+      const tools = [btn('대타·교환', openSwapDialog), btn('불가일 신청', openUnavailDialog)];
       if (isAdmin()) {
-        tools.push(isPublished() ? btn('게시 해제', () => openConfirmModal('게시 해제', '작성 중으로 되돌립니다.', () => setPublished(false).catch(fail))) : btn('📢 월 확정·게시', () => openConfirmModal('월 확정·게시', '게시하면 임원이 교환을 요청할 수 있고 랜덤 배정·비우기가 막힙니다.', () => setPublished(true).catch(fail)), 'bg-emerald-600 text-white border-emerald-600'));
-        if (s2.meta.published) tools.push(btn('↩ 게시본으로 복원', () => openConfirmModal('게시본 복원', '마지막 게시 시점으로 되돌립니다. 이후 교환과 수정은 사라집니다.', () => restorePublished().catch(fail))));
+        tools.push(isPublished() ? btn('게시 해제', () => openConfirmModal('게시 해제', '작성 중으로 되돌립니다.', () => setPublished(false).catch(fail))) : btn('월 확정·게시', () => openConfirmModal('월 확정·게시', '게시하면 임원이 교환을 요청할 수 있고 랜덤 배정·비우기가 막힙니다.', () => setPublished(true).catch(fail)), 'bg-emerald-600 text-white border-emerald-600'));
+        if (s2.meta.published) tools.push(btn('게시본으로 복원', () => openConfirmModal('게시본 복원', '마지막 게시 시점으로 되돌립니다. 이후 교환과 수정은 사라집니다.', () => restorePublished().catch(fail))));
         tools.push(h('label', { className: 'text-xs flex items-center gap-1' }, ['불가일 마감', h('input', { type: 'date', value: s2.meta.deadline || '', className: 'border rounded-lg p-1', onChange: (e) => setDoc(doc(db, 'monthMeta', mk), { deadline: e.target.value }, { merge: true }).catch(fail) })]));
       }
       const pend = s2.swaps.filter((w) => w.status === 'pending' && (isAdmin() || [w.fromMemberId, w.toMemberId].includes(state.me.email)));
@@ -1274,7 +1292,7 @@
         w.fromMemberId === state.me.email ? btn('취소', () => updateDoc(doc(db, 'swaps', w.id), { status: 'canceled' }).catch(fail)) : null]));
       const away = isAdmin() ? Object.entries(s2.unavail).filter(([, v]) => v.length).map(([e, v]) => `${nameOf(e)}: ${v.map((d) => Number(d.slice(8))).join(', ')}일`).join(' · ') : '';
       box.replaceChildren(
-        h('div', { className: 'flex flex-wrap items-center gap-2' }, [h('b', { className: 'text-xs', text: isPublished() ? '✅ 게시됨' : '📝 작성 중' }), ...tools]),
+        h('div', { className: 'flex flex-wrap items-center gap-2' }, [h('b', { className: 'text-xs', text: isPublished() ? '게시됨' : '작성 중' }), ...tools]),
         ...reqs, away ? h('p', { className: 'text-xs text-slate-600', text: `불가일 ${away}` }) : '',
         h('div', { className: 'sm:hidden flex gap-2' }, [tab('이번 주', false), tab('한 달 전체', true)]),
         h('div', { className: 'sm:hidden bg-white rounded-2xl border p-2' }, days.length ? days : [h('p', { className: 'text-xs p-2', text: '조건에 맞는 근무가 없습니다.' })]));
@@ -1440,46 +1458,21 @@
       const isLocked = Boolean(slotDoc?.locked);
 
       const cardClasses = [
-        'slot-card w-full text-left p-1.5 rounded-xl border text-xs',
-        meta.cardBg,
+        'slot-card w-full',
+        `duty-${spec.dutyType}`,
         isMine ? 'my-duty-highlight' : '',
         !isMatch ? 'dimmed-slot' : '',
         (isLocked && !isAdmin()) ? 'cursor-not-allowed' : 'cursor-pointer'
       ].join(' ');
 
-      const topRow = h('div', { className: 'flex items-center justify-between gap-1' }, [
-        h('span', { className: `text-[10px] px-1.5 py-0.5 rounded font-bold ${meta.badgeBg}`, text: spec.label }),
-        h('div', { className: 'flex items-center gap-1' }, [
-          slotDoc?.reportStatus === 'unreported'
-            ? h('span', { className: 'text-[10px] px-1 py-0.5 rounded bg-rose-600 text-white font-bold', text: '🚨미보고' })
-            : null,
-          slotDoc?.reportStatus === 'reported'
-            ? h('span', { className: 'text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white font-bold', text: '보고완료' })
-            : null,
-          isLocked ? h('span', { title: '잠김 (관리자 전용)', text: '🔒' }) : null
-        ])
-      ]);
-
-      const nameRow = h('div', {
-        className: `mt-1 font-bold truncate ${assignedId ? 'text-slate-900' : 'text-slate-400 font-medium'}`,
-        text: assignedId ? getMemberDisplayName(assignedId, slotDoc?.memberName) : '(빈칸)'
-      });
-
-      const children = [topRow, nameRow];
-
-      // 변경자 배지 표시
-      if (slotDoc?.lastChange) {
-        const lc = slotDoc.lastChange;
-        const fromTxt = lc.fromMemberName || '빈칸';
-        const toTxt = lc.toMemberName || '빈칸';
-        children.push(
-          h('div', {
-            className: 'mt-1 text-[10px] text-slate-600 bg-white/80 rounded px-1.5 py-0.5 truncate border border-slate-200/70',
-            title: `${lc.changedByName}: ${fromTxt} → ${toTxt}${lc.reason ? ` (${lc.reason})` : ''}`,
-            text: `✏️ ${lc.changedByName} (${fromTxt}→${toTxt})`
-          })
-        );
-      }
+      const prefix = spec.dutyType === 'curfew' ? `${spec.label} ` : '';
+      const name = assignedId ? getMemberDisplayName(assignedId, slotDoc?.memberName) : '-';
+      const marks = [slotDoc?.reportStatus === 'unreported' ? '미보고' : '', slotDoc?.lastChange ? '변경' : '', isLocked ? '고정' : ''].filter(Boolean).join('·');
+      const lc = slotDoc?.lastChange;
+      const children = [
+        h('span', { className: 'nm', text: `${prefix}${name}` }),
+        marks ? h('span', { className: `text-[10px] ml-1 ${slotDoc?.reportStatus === 'unreported' ? 'text-rose-600 font-bold' : 'text-slate-500'}`, text: marks, title: lc ? `${lc.changedByName}: ${lc.fromMemberName || '빈칸'} → ${lc.toMemberName || '빈칸'}` : '' }) : null
+      ];
 
       return h('button', {
         type: 'button',
@@ -1521,7 +1514,7 @@
       const slotDoc = state.slots[slotId] || null;
 
       if (slotDoc?.locked && !isAdmin()) {
-        showToast('잠긴 칸(🔒)은 관리자만 수정할 수 있습니다.', 'warn');
+        showToast('잠긴 칸(고정)은 관리자만 수정할 수 있습니다.', 'warn');
         return;
       }
 
@@ -1554,9 +1547,9 @@
           histBox.appendChild(h('p', { className: 'text-slate-500', text: `사유: ${lc.reason}` }));
         }
         if (slotDoc.reportStatus === 'reported') {
-          histBox.appendChild(h('p', { className: 'text-emerald-700 font-semibold', text: `✅ 보고 완료 (${slotDoc.reportedByName || ''})` }));
+          histBox.appendChild(h('p', { className: 'text-emerald-700 font-semibold', text: `보고 완료 (${slotDoc.reportedByName || ''})` }));
         } else if (slotDoc.reportStatus === 'unreported') {
-          histBox.appendChild(h('p', { className: 'text-rose-700 font-semibold', text: '🚨 선생님 미보고 상태' }));
+          histBox.appendChild(h('p', { className: 'text-rose-700 font-semibold', text: '선생님 미보고 상태' }));
         }
       } else {
         histBox.classList.add('hidden');
@@ -1993,7 +1986,7 @@
 
       openConfirmModal(
         '랜덤 자동 배정 실행',
-        `2027년 ${state.month}월 [${targetNames[target]}]의 잠기지 않은 칸을 새로 추첨합니다.\n잠긴 칸(🔒)은 유지되며, 실행 전 상태는 [되돌리기]로 복원할 수 있습니다.`,
+        `2027년 ${state.month}월 [${targetNames[target]}]의 잠기지 않은 칸을 새로 추첨합니다.\n잠긴 칸(고정)은 유지되며, 실행 전 상태는 [되돌리기]로 복원할 수 있습니다.`,
         () => executeRandomAssignment(target, targetNames[target])
       );
     }
@@ -2282,14 +2275,14 @@
         let reportBtn = null;
         if (log.changeId) {
           if (isLatestChangeForSlot && liveSlot.reportStatus === 'unreported') {
-            statusBadge = h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold', text: '🚨 미보고' });
+            statusBadge = h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold', text: '미보고' });
             reportBtn = h('button', {
               className: 'mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700',
-              text: '✅ 보고 완료 처리',
+              text: '보고 완료 처리',
               onClick: () => markSlotReported(log.slotId)
             });
           } else if (isLatestChangeForSlot && liveSlot.reportStatus === 'reported') {
-            statusBadge = h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold', text: '✅ 보고 완료' });
+            statusBadge = h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold', text: '보고 완료' });
           } else if (!isLatestChangeForSlot) {
             statusBadge = h('span', { className: 'text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold', text: '이후 변경됨' });
           }
@@ -2369,7 +2362,7 @@
       if (!admin) {
         container.appendChild(h('div', {
           className: 'p-3 rounded-xl bg-slate-100 text-xs text-slate-600 font-semibold',
-          text: '🔒 임원 등록/비활성화 및 근무 규칙 변경은 관리자만 가능합니다. (조회 전용)'
+          text: '고정 임원 등록/비활성화 및 근무 규칙 변경은 관리자만 가능합니다. (조회 전용)'
         }));
       }
 
@@ -2799,7 +2792,7 @@
     function openKakaoModal() {
       const daysInMonth = getDaysInMonth(FIXED_YEAR, state.month);
       const lines = [
-        `📢 [42대 사생회 2027년 ${state.month}월 근무표 안내]`,
+        `[42대 사생회 2027년 ${state.month}월 근무표 안내]`,
         `• 사무실 근로장학: 19:00~24:00 (5h)`,
         `• 사생회 근로: 19:00~23:00 (4h)`,
         `• 귀사: 24:20~24:40 (일요일 남1+여1)`,
@@ -2822,7 +2815,7 @@
 
       const unrep = getUnreportedSlots().length;
       if (unrep > 0) {
-        lines.push('', `🚨 현재 선생님 미보고 건 ${unrep}건이 있습니다. 확인 부탁드립니다.`);
+        lines.push('', `현재 선생님 미보고 건 ${unrep}건이 있습니다. 확인 부탁드립니다.`);
       }
       lines.push('', `🔗 실시간 근무표: ${window.location.href}`);
       $('kakaoTextarea').value = lines.join('\n');
