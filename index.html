@@ -60,6 +60,18 @@
     #toolbarBox button.bg-slate-900, #stage2 button.bg-slate-900 { background:#bdd7ee !important; }
     #stage2 button.mine { background:#fff2a8 !important; }
     #stage2 button.duty-office span:last-child { color:#00b050; }
+    header .rounded-xl, header .rounded-lg, header .rounded-full, header .rounded-2xl, header .rounded-md, aside .rounded-xl, aside .rounded-lg { border-radius:2px !important; }
+    #stage2 { margin-bottom:-8px; }
+    #sidebarContent > div { border-width:0 0 1px 0 !important; border-radius:0 !important; background:#fff !important; margin-top:0 !important; padding-left:0; padding-right:0; }
+    /* 폰: 날짜 | 근무자 표 */
+    #dayList { border-top:1.5px solid #000; border-left:1.5px solid #000; border-right:1.5px solid #000; }
+    #dayList .row { display:flex; align-items:stretch; border-bottom:1.5px solid #000; min-height:52px; }
+    #dayList .row > button.day { width:62px; flex:none; border:0 !important; border-right:1.5px solid #000 !important; background:#bdd7ee !important; padding:4px; text-align:center; font-size:12px; word-break:keep-all; }
+    #dayList .row.today > button.day { background:#fff2a8 !important; }
+    #dayList .row > div { flex:1; min-width:0; flex-wrap:nowrap; gap:0; align-items:stretch; }
+    #dayList .row > div:not(:has(button)) { align-items:center; justify-content:center; }
+    #dayList .row > div > button { flex:1 1 0; min-width:0; border:0 !important; border-left:1px solid #cbd5e1 !important; padding:6px 2px; text-align:center; }
+    #dayList .row > div > button:first-child { border-left:0 !important; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -205,9 +217,9 @@
         <!-- 범례 -->
         <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex flex-wrap items-center gap-3 font-semibold">
-            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>사무실 19~24 (5h)</span>
-            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>사생회 19~23 (4h)</span>
-            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-teal-500"></span>귀사 24:20~40 (일요일 남1+여1)</span>
+            <span style="color:#00b050">야간행정근로 19:00~24:00</span>
+            <span style="color:#000">사생회 근로 19:00~23:00</span>
+            <span style="color:#475569">귀사 00:20~00:40 (일요일 남1+여1)</span>
           </div>
           <div id="calendarHintText" class="text-slate-500">근무 칸을 클릭해 배정·대타 기록 | 잠긴 칸(고정)은 관리자만 수정 가능</div>
         </div>
@@ -1274,9 +1286,9 @@
           b.append(h('span', { className: 'block text-[11px] font-medium text-slate-500', text: `${sp.label}${sd?.locked ? ' 고정' : ''}${sd?.reportStatus === 'unreported' ? ' ' : ''}` }), h('span', { className: 'block text-sm', text: sd?.memberId ? nameOf(sd.memberId) : '빈칸' }));
           return b;
         });
-        const date = h('button', { type: 'button', className: `text-left text-sm font-bold ${HOLIDAYS_2027[ds] ? 'text-rose-600' : ''}`, text: `${ds === today ? '오늘 · ' : ''}${d}일(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]}) ${HOLIDAYS_2027[ds] || ''}${isAdmin() ? ' ✎' : ''}`,
+        const date = h('button', { type: 'button', className: `day text-left text-sm font-bold ${HOLIDAYS_2027[ds] ? 'text-rose-600' : ''}`, text: `${ds === today ? '오늘 · ' : ''}${d}일(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]}) ${HOLIDAYS_2027[ds] || ''}`,
           onClick: () => { if (isAdmin()) openConfirmModal('휴무 전환', `${ds}의 휴무/정상근무를 바꿀까요?`, () => toggleDateHolidayOverride(ds)); } });
-        days.push(h('div', { className: `space-y-1 p-2 border-b border-slate-100 ${ds === today ? 'bg-blue-50 rounded-xl' : ''}` }, [date, h('div', { className: 'flex flex-wrap gap-1.5 text-xs text-slate-500' }, chips.length ? chips : ['휴무'])]));
+        days.push(h('div', { className: `row ${ds === today ? 'today' : ''}` }, [date, h('div', { className: 'flex flex-wrap gap-1.5 text-xs text-slate-500' }, chips.length ? chips : ['휴무'])]));
       }
       const tab = (text, month) => btn(text, () => { showMonth = month; renderStage2(); }, `flex-1 ${showMonth === month ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-300'}`);
       const tools = [btn('대타·교환', openSwapDialog), btn('불가일 신청', openUnavailDialog)];
@@ -1295,7 +1307,7 @@
         h('div', { className: 'flex flex-wrap items-center gap-2' }, [h('b', { className: 'text-xs', text: isPublished() ? '게시됨' : '작성 중' }), ...tools]),
         ...reqs, away ? h('p', { className: 'text-xs text-slate-600', text: `불가일 ${away}` }) : '',
         h('div', { className: 'sm:hidden flex gap-2' }, [tab('이번 주', false), tab('한 달 전체', true)]),
-        h('div', { className: 'sm:hidden bg-white rounded-2xl border p-2' }, days.length ? days : [h('p', { className: 'text-xs p-2', text: '조건에 맞는 근무가 없습니다.' })]));
+        h('div', { id: 'dayList', className: 'sm:hidden' }, days.length ? days : [h('p', { className: 'text-xs p-2', text: '조건에 맞는 근무가 없습니다.' })]));
     }
 
     function renderAll() {
