@@ -141,7 +141,8 @@
 
       <!-- 2단 툴바: 필터 + 관리자 일괄 작업 + 내보내기 -->
       <div class="border-t border-slate-100 bg-slate-50/80">
-        <div class="max-w-[1600px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+        <button type="button" class="sm:hidden w-full px-4 py-2 text-left text-xs font-bold text-slate-700" onclick="document.getElementById('toolbarBox').classList.toggle('max-sm:hidden')">⚙️ 필터·내보내기·관리 ▾</button>
+        <div id="toolbarBox" class="max-sm:hidden max-w-[1600px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
           <!-- 필터 -->
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
             <button data-filter="all" class="filter-btn px-3 py-1.5 rounded-lg font-semibold bg-slate-900 text-white">전체</button>
@@ -1110,7 +1111,7 @@
     // 전체 렌더링
     // =========================================================================
     // ================= 2단계: 모바일 목록 · 교환 · 불가일 · 월 게시 =================
-    let s2Unsubs = [], showCal = false;
+    let s2Unsubs = [], showMonth = false;
     const s2 = { meta: {}, unavail: {}, swaps: [] };
     const isPublished = () => s2.meta.status === 'published';
     const isAway = (email, d) => Boolean(s2.unavail[email]?.includes(d));
@@ -1239,19 +1240,28 @@
       const cal = $('calendarBody').parentElement;
       let box = $('stage2');
       if (!box) { box = h('div', { id: 'stage2', className: 'space-y-3 mb-3' }); cal.before(box); }
-      cal.classList.toggle('max-sm:hidden', !showCal);
+      cal.classList.add('max-sm:hidden');
       const today = todayStr(), mk = getMonthKey(), last = getDaysInMonth(FIXED_YEAR, state.month);
-      const start = today.startsWith(mk) ? Number(today.slice(8)) : 1;
+      const start = !showMonth && today.startsWith(mk) ? Number(today.slice(8)) : 1;
       const days = [];
-      for (let d = start; d <= Math.min(last, start + 6); d++) {
+      for (let d = start; d <= (showMonth ? last : Math.min(last, start + 6)); d++) {
         const ds = formatDateStr(FIXED_YEAR, state.month, d);
-        const chips = getExpectedSlotsForDate(ds).map((sp) => {
-          const id = state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)]?.memberId;
-          return btn(`${sp.label} ${nameOf(id)}`, () => openSlotModal(sp), id === state.me.email ? 'bg-amber-100 border-amber-400' : 'bg-white border-slate-200');
+        const specs = getExpectedSlotsForDate(ds);
+        const shown = specs.filter((sp) => matchesFilter(state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)] || null));
+        if (state.filterMode !== 'all' && !shown.length) continue;
+        const chips = shown.map((sp) => {
+          const sd = state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)];
+          const color = sd?.memberId === state.me.email ? 'bg-amber-100 border-amber-400' : DUTY_META[sp.dutyType].cardBg;
+          const b = btn('', () => openSlotModal(sp), `${color} flex-1 min-w-[30%]`);
+          b.append(h('span', { className: 'block text-[11px] font-medium text-slate-500', text: `${sp.label}${sd?.locked ? ' 🔒' : ''}${sd?.reportStatus === 'unreported' ? ' 🚨' : ''}` }), h('span', { className: 'block text-sm', text: sd?.memberId ? nameOf(sd.memberId) : '빈칸' }));
+          return b;
         });
-        days.push(h('div', { className: `flex gap-2 p-2 rounded-xl ${ds === today ? 'bg-blue-50 border border-blue-300' : ''}` }, [h('b', { className: 'w-16 shrink-0 text-xs py-2', text: `${ds === today ? '오늘 ' : ''}${d}(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]})` }), h('div', { className: 'flex flex-wrap gap-1 text-xs' }, chips.length ? chips : ['휴무'])]));
+        const date = h('button', { type: 'button', className: `text-left text-sm font-bold ${HOLIDAYS_2027[ds] ? 'text-rose-600' : ''}`, text: `${ds === today ? '오늘 · ' : ''}${d}일(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]}) ${HOLIDAYS_2027[ds] || ''}${isAdmin() ? ' ✎' : ''}`,
+          onClick: () => { if (isAdmin()) openConfirmModal('휴무 전환', `${ds}의 휴무/정상근무를 바꿀까요?`, () => toggleDateHolidayOverride(ds)); } });
+        days.push(h('div', { className: `space-y-1 p-2 border-b border-slate-100 ${ds === today ? 'bg-blue-50 rounded-xl' : ''}` }, [date, h('div', { className: 'flex flex-wrap gap-1.5 text-xs text-slate-500' }, chips.length ? chips : ['휴무'])]));
       }
-      const tools = [btn('🔁 대타·교환', openSwapDialog), btn('🙅 불가일 신청', openUnavailDialog), btn(showCal ? '달력 숨기기' : '전체 달력', () => { showCal = !showCal; renderStage2(); }, 'bg-white border-slate-300 sm:hidden')];
+      const tab = (text, month) => btn(text, () => { showMonth = month; renderStage2(); }, `flex-1 ${showMonth === month ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-300'}`);
+      const tools = [btn('🔁 대타·교환', openSwapDialog), btn('🙅 불가일 신청', openUnavailDialog)];
       if (isAdmin()) {
         tools.push(isPublished() ? btn('게시 해제', () => openConfirmModal('게시 해제', '작성 중으로 되돌립니다.', () => setPublished(false).catch(fail))) : btn('📢 월 확정·게시', () => openConfirmModal('월 확정·게시', '게시하면 임원이 교환을 요청할 수 있고 랜덤 배정·비우기가 막힙니다.', () => setPublished(true).catch(fail)), 'bg-emerald-600 text-white border-emerald-600'));
         if (s2.meta.published) tools.push(btn('↩ 게시본으로 복원', () => openConfirmModal('게시본 복원', '마지막 게시 시점으로 되돌립니다. 이후 교환과 수정은 사라집니다.', () => restorePublished().catch(fail))));
@@ -1266,7 +1276,8 @@
       box.replaceChildren(
         h('div', { className: 'flex flex-wrap items-center gap-2' }, [h('b', { className: 'text-xs', text: isPublished() ? '✅ 게시됨' : '📝 작성 중' }), ...tools]),
         ...reqs, away ? h('p', { className: 'text-xs text-slate-600', text: `불가일 ${away}` }) : '',
-        h('div', { className: 'sm:hidden bg-white rounded-2xl border p-2 space-y-1' }, days));
+        h('div', { className: 'sm:hidden flex gap-2' }, [tab('이번 주', false), tab('한 달 전체', true)]),
+        h('div', { className: 'sm:hidden bg-white rounded-2xl border p-2' }, days.length ? days : [h('p', { className: 'text-xs p-2', text: '조건에 맞는 근무가 없습니다.' })]));
     }
 
     function renderAll() {
