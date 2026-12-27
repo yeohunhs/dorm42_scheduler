@@ -81,6 +81,8 @@
     #calendarBody .slot-card { padding:0 2px; font-size:13px; line-height:18px; }
     #calendarBody .duty-curfew { font-size:11px !important; line-height:16px; }
     #calendarBody > div > div:first-child button { font-size:12px; padding-top:0; padding-bottom:0; }
+    #stage2 button.bg-emerald-600, #stage2 button.bg-blue-600, body > div.fixed button.bg-blue-600 { background:#1d4ed8 !important; color:#fff !important; border-color:#1d4ed8 !important; }
+    #toolbarBox #btnClearAll, #toolbarBox #btnClearUnlocked { color:#be123c !important; border-color:#be123c !important; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -124,7 +126,7 @@
     <div id="unreportedBanner" class="hidden bg-rose-600 text-white px-4 py-2.5">
       <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 text-sm">
         <div class="flex items-center gap-2 font-semibold">
-          <span></span>
+          <span class="font-bold">[미보고]</span>
           <span id="unreportedBannerText">선생님 미보고 건이 있습니다.</span>
         </div>
         <div class="flex items-center gap-2">
@@ -255,7 +257,7 @@
       </section>
 
       <!-- 우측 사이드바 (3칸) -->
-      <aside class="xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col max-h-[calc(100vh-150px)] xl:sticky xl:top-[128px]">
+      <aside class="xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col xl:max-h-[calc(100vh-150px)] xl:sticky xl:top-[128px]">
         <div class="grid grid-cols-3 border-b border-slate-200 bg-slate-50 text-xs font-bold">
           <button data-tab="logs" class="tab-btn py-3 border-b-2 border-slate-900 text-slate-900 bg-white">알림/이력</button>
           <button data-tab="stats" class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-800">근무 집계</button>
@@ -327,7 +329,7 @@
         <!-- 잠금 옵션 (관리자 전용) -->
         <div id="slotLockSection" class="hidden flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
           <div>
-            <p class="text-xs font-bold text-slate-800">고정 이 칸 잠금 (관리자 전용)</p>
+            <p class="text-xs font-bold text-slate-800">이 칸 잠금 (관리자 전용)</p>
             <p class="text-[11px] text-slate-500">잠긴 칸은 랜덤 재추첨 제외 및 일반 임원 수정 차단</p>
           </div>
           <input id="slotLockCheckbox" type="checkbox" class="w-4 h-4 accent-slate-900" />
@@ -1202,7 +1204,7 @@
 
     function acceptDialog(w) {
       const rep = select([['', '선생님들께 말씀 드렸나요? (필수)'], ['reported', '예 (보고 완료)'], ['unreported', '아니오 (미보고)']]);
-      dialog('요청 수락', [h('p', { className: 'text-sm', text: swapText(w) }), rep], '수락하고 반영', async () => {
+      dialog('요청 수락', [h('p', { className: 'text-sm', text: swapText(w) }), isAway(state.me.email, state.slots[w.fromSlotId]?.dateStr) ? h('p', { className: 'text-xs text-rose-600', text: '내가 불가일로 신청한 날입니다. 수락하면 이 날 근무하게 됩니다.' }) : null, rep], '수락하고 반영', async () => {
         if (!rep.value) throw new Error('보고 여부를 선택해 주세요.');
         await applySwap(w, rep.value);
         showToast('근무표에 반영했습니다.', 'success');
@@ -1218,15 +1220,23 @@
         if (w.toSlotId) moves.push([w.toSlotId, w.toMemberId, w.fromMemberId]);
         const found = [];
         for (const [id] of moves) found.push((await tx.get(doc(db, 'slots', id))).data());
+        const live = {};
+        for (const s of found.filter(Boolean)) {
+          for (const sp of getExpectedSlotsForDate(s.dateStr)) {
+            const id = makeSlotId(s.dateStr, sp.dutyType, sp.slotIndex);
+            const d = (await tx.get(doc(db, 'slots', id))).data();
+            if (d) live[id] = { ...d, id };
+          }
+        }
         const now = Date.now();
         moves.forEach(([id, prev, next], i) => {
           const s = found[i], m = state.members[next];
           if (!s || s.memberId !== prev || s.locked) throw new Error('그 사이 근무표가 바뀌었거나 잠겼습니다. 다시 요청해 주세요.');
           const dow = parseDateStr(s.dateStr).getDay();
-          if (!m || m.active === false || isAway(next, s.dateStr) || m.unavailableDays?.[dow]) throw new Error(`${nameOf(next)}님은 ${s.dateStr}에 근무할 수 없습니다.`);
+          if (!m || m.active === false || m.unavailableDays?.[dow]) throw new Error(`${nameOf(next)}님은 ${s.dateStr}에 근무할 수 없습니다.`);
           if ({ office: m.canOffice, council: m.canCouncil, curfew: m.canCurfew }[s.dutyType] === false) throw new Error(`${m.name}님은 해당 근무 대상이 아닙니다.`);
           if (s.dutyType === 'curfew' && dow === 0 && m.gender !== (s.slotIndex === 0 ? 'M' : 'F')) throw new Error('일요일 귀사의 남녀 조건에 맞지 않습니다.');
-          const clash = Object.values(state.slots).some((o) => o.memberId === next && o.dateStr === s.dateStr && !moves.some((x) => x[0] === o.id) && ((o.dutyType === 'curfew') === (s.dutyType === 'curfew') || !state.rules.allowDutyAndCurfew));
+          const clash = Object.values(live).some((o) => o.memberId === next && o.dateStr === s.dateStr && !moves.some((x) => x[0] === o.id) && ((o.dutyType === 'curfew') === (s.dutyType === 'curfew') || !state.rules.allowDutyAndCurfew));
           if (clash) throw new Error(`${m.name}님은 ${s.dateStr}에 이미 근무가 있습니다.`);
           const changeId = `${now}_${i}_${w.id}`;
           tx.update(doc(db, 'slots', id), {
@@ -1270,7 +1280,8 @@
     async function restorePublished() {
       const batch = writeBatch(db), saved = s2.meta.published || {};
       Object.keys(state.slots).forEach((id) => { if (!saved[id]) batch.delete(doc(db, 'slots', id)); });
-      Object.entries(saved).forEach(([id, v]) => batch.set(doc(db, 'slots', id), { ...v, version: (state.slots[id]?.version || 0) + 1, updatedAtMs: Date.now() }));
+      Object.entries(saved).forEach(([id, v]) => batch.set(doc(db, 'slots', id), { ...v, version: (state.slots[id]?.version || 0) + 1, updatedById: state.me.email, updatedByName: state.me.name, updatedAtMs: Date.now(), updatedAt: serverTimestamp() }));
+      batch.set(doc(collection(db, 'logs')), { monthKey: getMonthKey(), actionType: 'change', summary: `${state.month}월 게시본으로 복원`, actorId: state.me.email, actorName: state.me.name, createdAtMs: Date.now(), createdAt: serverTimestamp() });
       s2.swaps.filter((w) => w.status === 'pending').forEach((w) => batch.update(doc(db, 'swaps', w.id), { status: 'canceled' }));
       await batch.commit();
     }
@@ -1292,7 +1303,7 @@
           const sd = state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)];
           const color = `duty-${sp.dutyType} ${sd?.memberId === state.me.email ? 'mine' : ''}`;
           const b = btn('', () => openSlotModal(sp), `${color} flex-1 min-w-[30%]`);
-          b.append(h('span', { className: 'block text-[11px] font-medium text-slate-500', text: `${sp.label}${sd?.locked ? ' 고정' : ''}${sd?.reportStatus === 'unreported' ? ' ' : ''}` }), h('span', { className: 'block text-sm', text: sd?.memberId ? nameOf(sd.memberId) : '빈칸' }));
+          b.append(h('span', { className: 'block text-[11px] font-medium text-slate-500', text: `${sp.label}${sd?.locked ? ' 고정' : ''}${sd?.reportStatus === 'unreported' ? ' · 미보고' : ''}` }), h('span', { className: 'block text-sm', text: sd?.memberId ? nameOf(sd.memberId) : '빈칸' }));
           return b;
         });
         const date = h('button', { type: 'button', className: `day text-left text-sm font-bold ${HOLIDAYS_2027[ds] ? 'text-rose-600' : ''}`, text: `${ds === today ? '오늘 · ' : ''}${d}일(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]}) ${HOLIDAYS_2027[ds] || ''}`,
@@ -1324,7 +1335,6 @@
       renderUnreportedBanner();
       renderMyNextDutyChip();
       renderCalendar();
-      renderStage2();
       renderSidebar();
     }
 
@@ -1367,6 +1377,7 @@
     // 달력 렌더링 (2027년 고정 / XSS 안전)
     // =========================================================================
     function renderCalendar() {
+      if (state.me) renderStage2();
       const body = $('calendarBody');
       body.replaceChildren();
 
@@ -1549,6 +1560,8 @@
       $('slotModalTitle').textContent = `${spec.dateStr} (${dowLabel}) · ${spec.label}`;
       $('slotModalSubtitle').textContent = `${DUTY_META[spec.dutyType].label} (${DUTY_META[spec.dutyType].timeText})`;
       $('slotMemberSelect').disabled = !isAdmin();
+      $('btnSaveSlotModal').classList.toggle('hidden', !isAdmin());
+      $('calendarHintText').textContent = isAdmin() ? '칸을 눌러 배정 · 잠긴 칸(고정)은 관리자만 수정' : '칸을 눌러 확인·보고 처리 / 담당자 변경은 대타·교환';
       $('slotAutoActor').textContent = `${state.me.role || ''} ${state.me.name}`.trim();
       $('slotConflictBox').classList.add('hidden');
       $('slotReasonInput').value = '';
@@ -2408,7 +2421,7 @@
       if (!admin) {
         container.appendChild(h('div', {
           className: 'p-3 rounded-xl bg-slate-100 text-xs text-slate-600 font-semibold',
-          text: '고정 임원 등록/비활성화 및 근무 규칙 변경은 관리자만 가능합니다. (조회 전용)'
+          text: '임원 등록/비활성화 및 근무 규칙 변경은 관리자만 가능합니다. (조회 전용)'
         }));
       }
 
