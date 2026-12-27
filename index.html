@@ -1239,7 +1239,7 @@
     function renderStage2() {
       const cal = $('calendarBody').parentElement;
       let box = $('stage2');
-      if (!box) { box = h('div', { id: 'stage2', className: 'space-y-3 mb-3' }); cal.before(box); }
+      if (!box) { box = h('div', { id: 'stage2', className: 'xl:col-span-12 space-y-3' }); cal.before(box); }
       cal.classList.add('max-sm:hidden');
       const today = todayStr(), mk = getMonthKey(), last = getDaysInMonth(FIXED_YEAR, state.month);
       const start = !showMonth && today.startsWith(mk) ? Number(today.slice(8)) : 1;
@@ -1674,6 +1674,10 @@
       const { spec, slotId, openedVersion } = state.editModal;
       const targetMemberId = $('slotMemberSelect').value || null;
       const targetMemberName = targetMemberId ? (state.members[targetMemberId]?.name || targetMemberId) : null;
+      // 사무실·사생회는 같은 날 겹칠 수 없음 (귀사는 겹침 허용)
+      if (targetMemberId && spec.dutyType !== 'curfew' && Object.values(state.slots).some((o) => o.id !== slotId && o.dateStr === spec.dateStr && o.dutyType !== 'curfew' && o.memberId === targetMemberId)) {
+        return showToast(`${targetMemberName}님은 이 날 이미 사무실/사생회 근무가 있습니다.`, 'error');
+      }
       const reason = $('slotReasonInput').value.trim();
       const wantLock = isAdmin() ? $('slotLockCheckbox').checked : false;
       const reportRadio = document.querySelector('input[name="teacherReported"]:checked')?.value || null;
