@@ -2879,6 +2879,8 @@
           .filter(Boolean).join(', ');
         ['근로', '귀사'].forEach((sheetName) => {
           const ws = wb.getWorksheet(sheetName);
+          // ExcelJS가 sheetPr 항목을 잘못된 순서로 써서 Excel이 손상으로 판단하는 것을 방지
+          ws.properties.outlineProperties = undefined;
           ws.getCell('K3').value = FIXED_YEAR;
           ws.getCell('M3').value = state.month;
           for (let d = 1; d <= getDaysInMonth(FIXED_YEAR, state.month); d++) {
