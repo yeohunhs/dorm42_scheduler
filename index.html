@@ -64,14 +64,14 @@
     #stage2 { margin-bottom:-8px; }
     #sidebarContent > div { border-width:0 0 1px 0 !important; border-radius:0 !important; background:#fff !important; margin-top:0 !important; padding-left:0; padding-right:0; }
     /* 폰: 날짜 | 근무자 표 */
-    #dayList { border-top:1.5px solid #000; border-left:1.5px solid #000; border-right:1.5px solid #000; }
-    #dayList .row { display:flex; align-items:stretch; border-bottom:1.5px solid #000; min-height:52px; }
-    #dayList .row > button.day { width:62px; flex:none; border:0 !important; border-right:1.5px solid #000 !important; background:#bdd7ee !important; padding:4px; text-align:center; font-size:12px; word-break:keep-all; }
-    #dayList .row.today > button.day { background:#fff2a8 !important; }
-    #dayList .row > div { flex:1; min-width:0; flex-wrap:nowrap; gap:0; align-items:stretch; }
-    #dayList .row > div:not(:has(button)) { align-items:center; justify-content:center; }
-    #dayList .row > div > button { flex:1 1 0; min-width:0; border:0 !important; border-left:1px solid #cbd5e1 !important; padding:6px 2px; text-align:center; }
-    #dayList .row > div > button:first-child { border-left:0 !important; }
+    #stage2 .daytbl { border-top:1.5px solid #000; border-left:1.5px solid #000; border-right:1.5px solid #000; }
+    #stage2 .daytbl .row { display:flex; align-items:stretch; border-bottom:1.5px solid #000; min-height:52px; }
+    #stage2 .daytbl .row > button.day { width:62px; flex:none; border:0 !important; border-right:1.5px solid #000 !important; background:#bdd7ee !important; padding:4px; text-align:center; font-size:12px; word-break:keep-all; }
+    #stage2 .daytbl .row.today > button.day { background:#fff2a8 !important; }
+    #stage2 .daytbl .row > div { flex:1; min-width:0; flex-wrap:nowrap; gap:0; align-items:stretch; }
+    #stage2 .daytbl .row > div:not(:has(button)) { align-items:center; justify-content:center; }
+    #stage2 .daytbl .row > div > button { flex:1 1 0; min-width:0; border:0 !important; border-left:1px solid #cbd5e1 !important; padding:6px 2px; text-align:center; }
+    #stage2 .daytbl .row > div > button:first-child { border-left:0 !important; }
     /* 칸 높이 줄이기 */
     div:has(> #stage2) { align-content:start; }
     .calendar-grid { gap:5px 8px; }
@@ -92,6 +92,14 @@
     .c-office { color:#00874a; } .c-council { color:#000; } .c-curfew { color:#64748b; border-top:1px dotted #94a3b8; }
     .c-curfew + .c-curfew { border-top:0; }
     .cal-name.mine { background:#fff2a8; font-weight:700; }
+    @media (min-width:640px) { #stage2 .daytbl { max-width:640px; } }
+    /* 오늘 강조 */
+    .calendar-grid > .is-today, .cal-cell.is-today { border:3px solid #1d4ed8 !important; }
+    #calendarBody > .is-today { background:#eef4ff !important; }
+    #calendarBody > .is-today > div:first-child::after { content:'오늘'; font-size:11px; font-weight:700; color:#fff; background:#1d4ed8; padding:0 5px; }
+    .cal-cell.is-today > div:first-child { background:#1d4ed8; color:#fff !important; font-weight:700; }
+    #stage2 .daytbl .row.today { outline:3px solid #1d4ed8; outline-offset:-1px; position:relative; z-index:1; }
+    #stage2 .daytbl .row.today > button.day { background:#1d4ed8 !important; color:#fff !important; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -157,9 +165,10 @@
           </div>
           <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             <button id="btnPrevMonth" class="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 font-bold text-slate-700 disabled:opacity-40" title="이전 달">&lt;</button>
-            <span class="px-2 text-sm font-bold text-slate-700">2027년</span>
+            <span id="yearLabel" class="px-2 text-sm font-bold text-slate-700">2027년</span>
             <select id="monthSelect" class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-sm font-bold text-slate-800">
-              <option value="1">1월</option>
+              <option value="0">12월(26 테스트)</option>
+<option value="1">1월</option>
               <option value="2">2월</option>
               <option value="3" selected>3월</option>
               <option value="4">4월</option>
@@ -458,6 +467,7 @@
       '2027-10-09': '한글날',
       '2027-10-11': '대체공휴일(한글날)',
       '2027-12-25': '성탄절',
+      '2026-12-25': '성탄절',
       '2027-12-27': '대체공휴일(성탄절)'
     };
 
@@ -517,7 +527,7 @@
       authUser: null,
       me: null,
       year: FIXED_YEAR,
-      month: new Date().getFullYear() === 2027 ? new Date().getMonth() + 1 : 1,
+      month: new Date().getFullYear() === 2027 ? new Date().getMonth() + 1 : 0,
       isMonthLoading: false,
       members: {}, // { [email]: MemberDoc }
       dutyConfig: structuredClone(DEFAULT_DUTY_CONFIG),
@@ -595,11 +605,13 @@
     }
 
     function getMonthKey(year = state.year, month = state.month) {
-      return `${year}-${String(month).padStart(2, '0')}`;
+      return month === 0 ? `${year - 1}-12` : `${year}-${String(month).padStart(2, '0')}`;
     }
 
+    function ymLabel() { return state.month === 0 ? '2026년 12월' : `2027년 ${state.month}월`; }
+
     function formatDateStr(y, m, d) {
-      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      return `${getMonthKey(y, m)}-${String(d).padStart(2, '0')}`;
     }
 
     function parseDateStr(dateStr) {
@@ -1098,7 +1110,7 @@
       state.isMonthLoading = loading;
       const overlay = $('monthLoadingOverlay');
       if (loading) {
-        $('monthLoadingText').textContent = `2027년 ${state.month}월 데이터를 불러오는 중...`;
+        $('monthLoadingText').textContent = `${ymLabel()} 데이터를 불러오는 중...`;
         overlay.classList.remove('hidden');
       } else {
         overlay.classList.add('hidden');
@@ -1133,7 +1145,8 @@
 
     function updateMonthNavUI() {
       $('monthSelect').value = String(state.month);
-      $('btnPrevMonth').disabled = state.month <= 1;
+      $('btnPrevMonth').disabled = state.month <= 0;
+      $('yearLabel').textContent = state.month === 0 ? '2026년' : '2027년';
       $('btnNextMonth').disabled = state.month >= 12;
     }
 
@@ -1276,7 +1289,7 @@
         return [d, h('input', { type: 'checkbox', checked: mine.includes(d) })];
       });
       const grid = h('div', { className: 'grid grid-cols-4 gap-1' }, boxes.map(([d, c]) => h('label', { className: 'flex gap-1 items-center p-2 border rounded-lg text-xs' }, [c, `${Number(d.slice(8))}(${WEEKDAY_LABELS[parseDateStr(d).getDay()]})`])));
-      dialog(`${state.month}월 근무 불가일`, [grid], '저장', async () => {
+      dialog(`${state.month || 12}월 근무 불가일`, [grid], '저장', async () => {
         await setDoc(doc(db, 'unavail', `${getMonthKey()}_${state.me.email}`), { monthKey: getMonthKey(), email: state.me.email, dates: boxes.filter((b) => b[1].checked).map((b) => b[0]) });
         showToast('저장했습니다. 이미 배정된 근무는 자동으로 바뀌지 않습니다.', 'success');
       });
@@ -1291,7 +1304,7 @@
       const batch = writeBatch(db), saved = s2.meta.published || {};
       Object.keys(state.slots).forEach((id) => { if (!saved[id]) batch.delete(doc(db, 'slots', id)); });
       Object.entries(saved).forEach(([id, v]) => batch.set(doc(db, 'slots', id), { ...v, version: (state.slots[id]?.version || 0) + 1, updatedById: state.me.email, updatedByName: state.me.name, updatedAtMs: Date.now(), updatedAt: serverTimestamp() }));
-      batch.set(doc(collection(db, 'logs')), { monthKey: getMonthKey(), actionType: 'change', summary: `${state.month}월 게시본으로 복원`, actorId: state.me.email, actorName: state.me.name, createdAtMs: Date.now(), createdAt: serverTimestamp() });
+      batch.set(doc(collection(db, 'logs')), { monthKey: getMonthKey(), actionType: 'change', summary: `${state.month || 12}월 게시본으로 복원`, actorId: state.me.email, actorName: state.me.name, createdAtMs: Date.now(), createdAt: serverTimestamp() });
       s2.swaps.filter((w) => w.status === 'pending').forEach((w) => batch.update(doc(db, 'swaps', w.id), { status: 'canceled' }));
       await batch.commit();
     }
@@ -1309,10 +1322,10 @@
           const name = sd?.memberId ? (state.members[sd.memberId]?.name || sd.memberName) : '-';
           return h('div', { className: `cal-name c-${sp.dutyType}${sd?.memberId === state.me.email ? ' mine' : ''}`, text: name });
         });
-        cells.push(h('div', { className: 'cal-cell' }, [h('div', { className: dow === 0 || HOLIDAYS_2027[ds] ? 'text-rose-600' : dow === 6 ? 'text-blue-600' : '', text: String(d) }), ...lines]));
+        cells.push(h('div', { className: `cal-cell${ds === todayStr() ? ' is-today' : ''}` }, [h('div', { className: dow === 0 || HOLIDAYS_2027[ds] ? 'text-rose-600' : dow === 6 ? 'text-blue-600' : '', text: String(d) }), ...lines]));
       }
       wrap.append(
-        h('div', { className: 'flex items-center justify-between p-1' }, [h('b', { text: `${y}년 ${mo}월` }), btn('닫기', () => wrap.remove())]),
+        h('div', { className: 'flex items-center justify-between p-1' }, [h('b', { text: ymLabel() }), btn('닫기', () => wrap.remove())]),
         h('p', { className: 'text-[11px] px-1 pb-1', text: '초록 야간행정 · 검정 사생회 · 회색 귀사 · 노랑 내 근무' }),
         h('div', { className: 'cal-grid' }, cells));
       document.body.appendChild(wrap);
@@ -1325,12 +1338,8 @@
       cal.classList.add('max-sm:hidden');
       const today = todayStr(), mk = getMonthKey(), last = getDaysInMonth(FIXED_YEAR, state.month);
       const start = !showMonth && today.startsWith(mk) ? Number(today.slice(8)) : 1;
-      const days = [];
-      for (let d = start; d <= (showMonth ? last : Math.min(last, start + 6)); d++) {
-        const ds = formatDateStr(FIXED_YEAR, state.month, d);
-        const specs = getExpectedSlotsForDate(ds);
-        const shown = specs.filter((sp) => matchesFilter(state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)] || null));
-        if (state.filterMode !== 'all' && !shown.length) continue;
+      const dayRow = (ds, shown) => {
+        const d = Number(ds.slice(8));
         const chips = shown.map((sp) => {
           const sd = state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)];
           const color = `duty-${sp.dutyType} ${sd?.memberId === state.me.email ? 'mine' : ''}`;
@@ -1340,8 +1349,29 @@
         });
         const date = h('button', { type: 'button', className: `day text-left text-sm font-bold ${HOLIDAYS_2027[ds] ? 'text-rose-600' : ''}`, text: `${ds === today ? '오늘 · ' : ''}${d}일(${WEEKDAY_LABELS[parseDateStr(ds).getDay()]}) ${HOLIDAYS_2027[ds] || ''}`,
           onClick: () => { if (isAdmin()) openConfirmModal('휴무 전환', `${ds}의 휴무/정상근무를 바꿀까요?`, () => toggleDateHolidayOverride(ds)); } });
-        days.push(h('div', { className: `row ${ds === today ? 'today' : ''}` }, [date, h('div', { className: 'flex flex-wrap gap-1.5 text-xs text-slate-500' }, chips.length ? chips : ['휴무'])]));
+        return h('div', { className: `row ${ds === today ? 'today' : ''}` }, [date, h('div', { className: 'flex flex-wrap gap-1.5 text-xs text-slate-500' }, chips.length ? chips : ['휴무'])]);
+      };
+      const days = [];
+      for (let d = start; d <= (showMonth ? last : Math.min(last, start + 6)); d++) {
+        const ds = formatDateStr(FIXED_YEAR, state.month, d);
+        const specs = getExpectedSlotsForDate(ds);
+        const shown = specs.filter((sp) => matchesFilter(state.slots[makeSlotId(ds, sp.dutyType, sp.slotIndex)] || null));
+        if (state.filterMode !== 'all' && !shown.length) continue;
+        days.push(dayRow(ds, shown));
       }
+      // 오늘의 근무 (귀사가 자정을 넘기므로 새벽 1시까지는 전날로 봄)
+      const now = new Date(Date.now() - 3600000);
+      const duty = formatDateStr(now.getFullYear(), now.getMonth() + 1, now.getDate());
+      let target = duty.startsWith(mk) ? duty : null, title = '오늘의 근무';
+      if (!target && duty < `${mk}-01`) {
+        for (let d = 1; d <= last && !target; d++) {
+          const ds = formatDateStr(FIXED_YEAR, state.month, d);
+          if (getExpectedSlotsForDate(ds).length) target = ds;
+        }
+        title = '다음 근무일 미리보기';
+      }
+      const todayBox = target ? h('div', {}, [h('b', { className: 'block text-sm mb-1', text: title }), h('div', { className: 'daytbl' }, [dayRow(target, getExpectedSlotsForDate(target))])]) : '';
+
       const tab = (text, month) => btn(text, () => { showMonth = month; renderStage2(); }, `flex-1 ${showMonth === month ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-300'}`);
       const tools = [btn('달력 보기', openCalendarPopup, 'bg-white border-slate-300 sm:hidden'), btn('대타·교환', openSwapDialog), btn('불가일 신청', openUnavailDialog)];
       if (isAdmin()) {
@@ -1356,10 +1386,11 @@
         w.fromMemberId === state.me.email ? btn('취소', () => updateDoc(doc(db, 'swaps', w.id), { status: 'canceled' }).catch(fail)) : null]));
       const away = isAdmin() ? Object.entries(s2.unavail).filter(([e, v]) => v.length && state.members[e] && state.members[e].active !== false).map(([e, v]) => `${nameOf(e)}: ${v.map((d) => Number(d.slice(8))).join(', ')}일`).join(' · ') : '';
       box.replaceChildren(
+        todayBox,
         h('div', { className: 'flex flex-wrap items-center gap-2' }, [h('b', { className: 'text-xs', text: isPublished() ? '게시됨' : '작성 중' }), ...tools]),
         ...reqs, away ? h('p', { className: 'text-xs text-slate-600', text: `불가일 ${away}` }) : '',
         h('div', { className: 'sm:hidden flex gap-2' }, [tab('이번 주', false), tab('한 달 전체', true)]),
-        h('div', { id: 'dayList', className: 'sm:hidden' }, days.length ? days : [h('p', { className: 'text-xs p-2', text: '조건에 맞는 근무가 없습니다.' })]));
+        h('div', { id: 'dayList', className: 'daytbl sm:hidden' }, days.length ? days : [h('p', { className: 'text-xs p-2', text: '조건에 맞는 근무가 없습니다.' })]));
     }
 
     function renderAll() {
@@ -1382,7 +1413,7 @@
         return;
       }
       banner.classList.remove('hidden');
-      $('unreportedBannerText').textContent = `2027년 ${state.month}월 선생님 미보고 변경 건이 ${unreported.length}건 있습니다.`;
+      $('unreportedBannerText').textContent = `${ymLabel()} 선생님 미보고 변경 건이 ${unreported.length}건 있습니다.`;
     }
 
     function renderMyNextDutyChip() {
@@ -1395,7 +1426,7 @@
         .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
 
       if (mySlots.length === 0) {
-        chip.textContent = `${state.month}월 내 예정 근무 없음`;
+        chip.textContent = `${state.month || 12}월 내 예정 근무 없음`;
         return;
       }
       const next = mySlots[0];
@@ -1429,6 +1460,7 @@
         const holidayName = HOLIDAYS_2027[dateStr] || null;
         const isOff = isDateEffectivelyOff(dateStr);
         const hasManualOverride = Boolean(state.dayOverrides[dateStr]);
+        const isToday = dateStr === todayStr();
 
         const cell = h('div', {
           className: `min-h-[132px] p-2 flex flex-col gap-1.5 ${isOff ? 'bg-rose-50/40' : 'bg-white'}`
@@ -1475,7 +1507,8 @@
             className: 'flex-1 flex items-center justify-center text-[11px] text-slate-400 font-medium',
             text: isOff ? '휴무일' : '근무 없음'
           }));
-          body.appendChild(cell);
+          if (isToday) cell.classList.add('is-today');
+        body.appendChild(cell);
           continue;
         }
 
@@ -1499,6 +1532,7 @@
           cell.appendChild(renderSlotCard(spec));
         }
 
+        if (dateStr === todayStr()) cell.classList.add('is-today');
         body.appendChild(cell);
       }
     }
@@ -1945,7 +1979,7 @@
 
       openConfirmModal(
         '모두 보고 완료 처리',
-        `현재 ${state.month}월 미보고 ${targets.length}건을 모두 보고 완료 상태로 변경할까요?`,
+        `현재 ${state.month || 12}월 미보고 ${targets.length}건을 모두 보고 완료 상태로 변경할까요?`,
         async () => {
           try {
             const batch = writeBatch(db);
@@ -1966,7 +2000,7 @@
               monthKey: getMonthKey(),
               slotId: null,
               actionType: 'report',
-              summary: `${state.month}월 미보고 ${targets.length}건 일괄 보고 완료`,
+              summary: `${state.month || 12}월 미보고 ${targets.length}건 일괄 보고 완료`,
               actorId: state.me.email,
               actorName: state.me.name,
               createdAtMs: nowMs,
@@ -2053,7 +2087,7 @@
 
       openConfirmModal(
         '랜덤 자동 배정 실행',
-        `2027년 ${state.month}월 [${targetNames[target]}]의 잠기지 않은 칸을 새로 추첨합니다.\n잠긴 칸(고정)은 유지되며, 실행 전 상태는 [되돌리기]로 복원할 수 있습니다.`,
+        `${ymLabel()} [${targetNames[target]}]의 잠기지 않은 칸을 새로 추첨합니다.\n잠긴 칸(고정)은 유지되며, 실행 전 상태는 [되돌리기]로 복원할 수 있습니다.`,
         () => executeRandomAssignment(target, targetNames[target])
       );
     }
@@ -2092,7 +2126,7 @@
         const lastPrevDay = addDays(formatDateStr(FIXED_YEAR, state.month, 1), -1);
         past.forEach((d) => {
           const p = d.data();
-          if (!p.memberId) return;
+          if (!p.memberId || p.monthKey === '2026-12') return;
           const dow = parseDateStr(p.dateStr).getDay();
           if (dow === 0 || dow === 5) addDow(p.memberId, p.dateStr);
           if (p.dateStr === lastPrevDay) {
@@ -2219,7 +2253,7 @@
         batch.set(doc(collection(db, 'logs')), {
           monthKey,
           actionType: 'batch_random',
-          summary: `${state.month}월 [${targetLabel}] 랜덤 자동 배정 (${updates.length - unfilledCount}칸 배정${unfilledCount ? `, ${unfilledCount}칸 조건미달 빈칸` : ''})`,
+          summary: `${state.month || 12}월 [${targetLabel}] 랜덤 자동 배정 (${updates.length - unfilledCount}칸 배정${unfilledCount ? `, ${unfilledCount}칸 조건미달 빈칸` : ''})`,
           actorId: state.me.email,
           actorName: state.me.name,
           createdAtMs: nowMs,
@@ -2250,8 +2284,8 @@
       }
       const label = clearAll ? '전체 비우기' : '미고정 비우기';
       openConfirmModal(
-        `${state.month}월 ${label}`,
-        `2027년 ${state.month}월의 ${clearAll ? '잠긴 칸을 포함한 모든' : '잠기지 않은'} 근무 칸 ${targets.length}개를 비우시겠습니까?\n실행 전 상태는 [되돌리기]로 복원할 수 있습니다.`,
+        `${state.month || 12}월 ${label}`,
+        `${ymLabel()}의 ${clearAll ? '잠긴 칸을 포함한 모든' : '잠기지 않은'} 근무 칸 ${targets.length}개를 비우시겠습니까?\n실행 전 상태는 [되돌리기]로 복원할 수 있습니다.`,
         async () => {
           try {
             const batch = writeBatch(db);
@@ -2265,7 +2299,7 @@
             batch.set(doc(collection(db, 'logs')), {
               monthKey,
               actionType: 'batch_clear',
-              summary: `${state.month}월 ${label} 실행 (${targets.length}칸 초기화)`,
+              summary: `${state.month || 12}월 ${label} 실행 (${targets.length}칸 초기화)`,
               actorId: state.me.email,
               actorName: state.me.name,
               createdAtMs: nowMs,
@@ -2289,7 +2323,7 @@
       const snap = state.undoSnapshot;
       openConfirmModal(
         '직전 상태로 되돌리기',
-        `[${snap.actionLabel || '직전 작업'}] 실행 전의 2027년 ${state.month}월 근무표로 되돌리시겠습니까?`,
+        `[${snap.actionLabel || '직전 작업'}] 실행 전의 ${ymLabel()} 근무표로 되돌리시겠습니까?`,
         async () => {
           try {
             const batch = writeBatch(db);
@@ -2318,7 +2352,7 @@
             batch.set(doc(collection(db, 'logs')), {
               monthKey,
               actionType: 'undo',
-              summary: `${state.month}월 [${snap.actionLabel || '직전 작업'}] 실행 전 상태로 되돌림`,
+              summary: `${state.month || 12}월 [${snap.actionLabel || '직전 작업'}] 실행 전 상태로 되돌림`,
               actorId: state.me.email,
               actorName: state.me.name,
               createdAtMs: nowMs,
@@ -2349,7 +2383,7 @@
 
     function renderLogsTab(container) {
       if (state.logs.length === 0) {
-        container.appendChild(h('p', { className: 'text-xs text-slate-400 text-center py-8', text: `${state.month}월 변경 이력이 아직 없습니다.` }));
+        container.appendChild(h('p', { className: 'text-xs text-slate-400 text-center py-8', text: `${state.month || 12}월 변경 이력이 아직 없습니다.` }));
         return;
       }
 
@@ -2762,7 +2796,7 @@
         .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
 
       if (mySlots.length === 0) {
-        showToast(`${state.month}월에 배정된 내 근무가 없습니다.`, 'info');
+        showToast(`${state.month || 12}월에 배정된 내 근무가 없습니다.`, 'info');
         return;
       }
 
@@ -2857,7 +2891,7 @@
       const a = h('a', { href: url, download: `42대_내근무_${getMonthKey()}.ics` });
       a.click();
       URL.revokeObjectURL(url);
-      showToast(`${state.month}월 내 근무 .ics 파일이 다운로드되었습니다.`, 'success');
+      showToast(`${state.month || 12}월 내 근무 .ics 파일이 다운로드되었습니다.`, 'success');
     }
 
     // =========================================================================
@@ -2881,8 +2915,8 @@
           const ws = wb.getWorksheet(sheetName);
           // ExcelJS가 sheetPr 항목을 잘못된 순서로 써서 Excel이 손상으로 판단하는 것을 방지
           ws.properties.outlineProperties = undefined;
-          ws.getCell('K3').value = FIXED_YEAR;
-          ws.getCell('M3').value = state.month;
+          ws.getCell('K3').value = state.month === 0 ? 2026 : FIXED_YEAR;
+          ws.getCell('M3').value = state.month || 12;
           for (let d = 1; d <= getDaysInMonth(FIXED_YEAR, state.month); d++) {
             const pos = first + d - 1, dow = pos % 7, row = 7 + Math.floor(pos / 7) * 6, col = dow * 2 + 1;
             const ds = formatDateStr(FIXED_YEAR, state.month, d);
@@ -2895,7 +2929,7 @@
         });
         const url = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
         const link = document.createElement('a');
-        link.href = url; link.download = `${state.month}월_근로_시간표.xlsx`; link.click();
+        link.href = url; link.download = `${state.month || 12}월_근로_시간표.xlsx`; link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch (e) { console.error(e); showToast(`엑셀 저장 실패: ${e.message}`, 'error'); }
     }
@@ -2906,7 +2940,7 @@
     function openKakaoModal() {
       const daysInMonth = getDaysInMonth(FIXED_YEAR, state.month);
       const lines = [
-        `[42대 사생회 2027년 ${state.month}월 근무표 안내]`,
+        `[42대 사생회 ${ymLabel()} 근무표 안내]`,
         `• 사무실 근로장학: 19:00~24:00 (5h)`,
         `• 사생회 근로: 19:00~23:00 (4h)`,
         `• 귀사: 00:20~00:40 (일요일 남1+여1)`,
@@ -2924,7 +2958,7 @@
           const nm = s?.memberId ? getMemberDisplayName(s.memberId, s.memberName) : '미배정';
           return `${sp.label}:${nm}`;
         });
-        lines.push(`${state.month}/${d}(${dow}) ${parts.join(' / ')}`);
+        lines.push(`${state.month || 12}/${d}(${dow}) ${parts.join(' / ')}`);
       }
 
       const unrep = getUnreportedSlots().length;
@@ -2959,14 +2993,14 @@
       $('btnLogout').onclick = () => signOut(auth);
 
       $('btnPrevMonth').onclick = () => {
-        if (state.month > 1) subscribeMonthData(FIXED_YEAR, state.month - 1);
+        if (state.month > 0) subscribeMonthData(FIXED_YEAR, state.month - 1);
       };
       $('btnNextMonth').onclick = () => {
         if (state.month < 12) subscribeMonthData(FIXED_YEAR, state.month + 1);
       };
       $('monthSelect').onchange = (e) => {
         const m = Number(e.target.value);
-        if (m >= 1 && m <= 12) subscribeMonthData(FIXED_YEAR, m);
+        if (m >= 0 && m <= 12) subscribeMonthData(FIXED_YEAR, m);
       };
 
       document.querySelectorAll('.filter-btn').forEach((btn) => {
